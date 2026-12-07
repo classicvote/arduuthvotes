@@ -23,5 +23,10 @@ RUN composer install --no-dev --no-interaction --prefer-dist --optimize-autoload
     && printf '%s\n' '<Directory /var/www/html/public>' '    AllowOverride All' '    Require all granted' '</Directory>' 'SetEnvIf X-Forwarded-Proto "^https$" HTTPS=on' > /etc/apache2/conf-available/laravel.conf \
     && a2enconf laravel
 COPY --from=frontend /app/public/build ./public/build
+RUN chmod 0755 /var/www/html/docker/render-entrypoint.sh \
+    && sh -n /var/www/html/docker/render-entrypoint.sh \
+    && sh -n /var/www/html/docker/render-start.sh \
+    && php -r 'if (!in_array("sqlite", PDO::getAvailableDrivers(), true)) { exit(1); }'
 EXPOSE 10000
+ENTRYPOINT ["/var/www/html/docker/render-entrypoint.sh"]
 CMD ["sh", "docker/render-start.sh"]
