@@ -39,3 +39,5 @@ ard_uuth_election.sql
 ard_uuth_postgres_private_import.sql
 *.sql.gz
 *.dump
+
+arduuthvotes-private-restore.zip

@@ -20,8 +20,9 @@ services:
         value: production
       - key: APP_DEBUG
         value: "false"
-      - key: RENDER_LARAVEL_KEY
-        generateValue: true
+      # Supply the original Laravel key privately for a restored database.
+      - key: APP_KEY
+        sync: false
       - key: DB_CONNECTION
         value: pgsql
       - key: DB_URL
