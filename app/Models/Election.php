@@ -1,0 +1,70 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class Election extends Model
+{
+    public $incrementing = false;
+
+    protected $keyType = 'string';
+
+    protected $guarded = [];
+
+    protected function casts(): array
+    {
+        return [
+            'opens_at' => 'immutable_datetime',
+            'closes_at' => 'immutable_datetime',
+            'suspended' => 'boolean',
+            'show_countdown' => 'boolean',
+        ];
+    }
+
+    public function pollStatus(): string
+    {
+        if ($this->suspended) {
+            return 'suspended';
+        }
+
+        if ($this->lifecycle === 'closed') {
+            return 'closed';
+        }
+
+        if ($this->opens_at === null || $this->closes_at === null) {
+            return 'draft';
+        }
+
+        if (! $this->closes_at->isFuture()) {
+            return 'closed';
+        }
+
+        if ($this->lifecycle === 'open') {
+            return $this->opens_at->isFuture() ? 'scheduled' : 'open';
+        }
+
+        return 'draft';
+    }
+
+    public function positions(): HasMany
+    {
+        return $this->hasMany(Position::class)->orderBy('display_order');
+    }
+
+    public function participations(): HasMany
+    {
+        return $this->hasMany(Participation::class);
+    }
+
+    public function electorEntries(): HasMany
+    {
+        return $this->hasMany(ElectorEntry::class);
+    }
+
+    public function ballotEnvelopes(): HasMany
+    {
+        return $this->hasMany(BallotEnvelope::class);
+    }
+}

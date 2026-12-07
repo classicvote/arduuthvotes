@@ -1,0 +1,14 @@
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    RewriteRule ^(app|bootstrap|config|database|resources|routes|tests|ui|vendor|node_modules)(/|$) - [F,NC,L]
+    RewriteRule ^(\.|artisan(/|$)|composer\.(json|lock)$|package(-lock)?\.json$|phpunit\.xml$|vite\.config\.js$) - [F,NC,L]
+    RewriteRule ^public(/|$) - [L]
+    RewriteRule ^(build|images|storage)(/.*)?$ public/$1$2 [L,NC]
+    RewriteRule ^(favicon\.ico|robots\.txt)$ public/$1 [L,NC]
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^ index.php [L]
+</IfModule>
