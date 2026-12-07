@@ -27,10 +27,10 @@ Route::prefix('admin')->name('admin.')->group(function () {
     Route::middleware(['admin.auth', 'admin.audit'])->group(function () {
         Route::get('/password/change', [AdminAuthController::class, 'passwordEdit'])->name('password.edit');
         Route::post('/password/change', [AdminAuthController::class, 'passwordUpdate'])->name('password.update');
-        Route::get('/mfa/enroll', [AdminAuthController::class, 'mfaEnroll'])->name('mfa.enroll');
-        Route::post('/mfa/confirm', [AdminAuthController::class, 'mfaConfirm'])->name('mfa.confirm');
-        Route::get('/mfa/challenge', [AdminAuthController::class, 'mfaChallenge'])->name('mfa.challenge');
-        Route::post('/mfa/verify', [AdminAuthController::class, 'mfaVerify'])->name('mfa.verify');
+        Route::get('/mfa/enroll', [AdminAuthController::class, 'mfaEnroll'])->middleware('throttle:6,10,admin-mfa-delivery')->name('mfa.enroll');
+        Route::post('/mfa/confirm', [AdminAuthController::class, 'mfaConfirm'])->middleware('throttle:5,1,admin-mfa-verify')->name('mfa.confirm');
+        Route::get('/mfa/challenge', [AdminAuthController::class, 'mfaChallenge'])->middleware('throttle:6,10,admin-mfa-delivery')->name('mfa.challenge');
+        Route::post('/mfa/verify', [AdminAuthController::class, 'mfaVerify'])->middleware('throttle:5,1,admin-mfa-verify')->name('mfa.verify');
 
         Route::get('/overview', [AdminDashboardController::class, 'overview'])->name('overview');
         Route::get('/members', [AdminMembersController::class, 'index'])->name('members');

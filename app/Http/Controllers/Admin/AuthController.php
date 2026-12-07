@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Admin;
+use App\Notifications\AdminVerificationCodeNotification;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -36,6 +37,12 @@ class AuthController extends Controller
         Auth::guard('admin')->login($admin, $request->boolean('remember'));
         $admin->forceFill(['last_login_at' => now()])->save();
         $request->session()->regenerate();
+        $request->session()->forget([
+            'admin_mfa_verified', 'admin_mfa_code', 'admin_mfa_expires_at',
+            'admin_mfa_local_code', 'admin_mfa_delivery_target',
+            'admin_mfa_enrollment_code', 'admin_mfa_enrollment_expires_at',
+            'admin_mfa_enrollment_local_code', 'admin_mfa_enrollment_delivery_target',
+        ]);
 
         if ($admin->must_change_password) {
             return redirect()->route('admin.password.edit');
@@ -91,13 +98,12 @@ class AuthController extends Controller
             $admin->forceFill(['two_factor_secret' => $secret])->save();
         }
 
-        $code = (string) random_int(100000, 999999);
-        session()->put('admin_mfa_enrollment_code', Hash::make($code));
-        session()->put('admin_mfa_enrollment_expires_at', now()->addMinutes(10)->timestamp);
+        $deliveryError = $this->ensureEmailChallenge($admin, 'admin_mfa_enrollment', 'setup');
 
         return Inertia::render('admin/auth/MfaEnroll', [
             'secret' => $secret,
-            'developmentCode' => app()->isLocal() ? $code : null,
+            'developmentCode' => app()->isLocal() ? session('admin_mfa_enrollment_local_code') : null,
+            'deliveryError' => $deliveryError,
         ]);
     }
 
@@ -108,7 +114,7 @@ class AuthController extends Controller
 
         $expected = session('admin_mfa_enrollment_code');
         $expiresAt = (int) session('admin_mfa_enrollment_expires_at', 0);
-        if (! $expected || now()->timestamp > $expiresAt || ! Hash::check($request->input('code'), $expected)) {
+        if (! $expected || session('admin_mfa_enrollment_delivery_target') !== $this->deliveryTarget($admin) || now()->timestamp > $expiresAt || ! Hash::check($request->input('code'), $expected)) {
             throw ValidationException::withMessages(['code' => 'The verification code is invalid or expired.']);
         }
 
@@ -117,7 +123,7 @@ class AuthController extends Controller
             'two_factor_confirmed_at' => now(),
             'two_factor_recovery_codes' => $recoveryCodes,
         ])->save();
-        $request->session()->forget(['admin_mfa_enrollment_code', 'admin_mfa_enrollment_expires_at']);
+        $request->session()->forget(['admin_mfa_enrollment_code', 'admin_mfa_enrollment_expires_at', 'admin_mfa_enrollment_local_code', 'admin_mfa_enrollment_delivery_target']);
         $request->session()->put('admin_mfa_verified', true);
 
         return redirect()->route('admin.overview');
@@ -125,32 +131,70 @@ class AuthController extends Controller
 
     public function mfaChallenge()
     {
-        $expiresAt = (int) session('admin_mfa_expires_at', 0);
-        if (! session()->has('admin_mfa_code') || now()->timestamp > $expiresAt) {
-            $code = (string) random_int(100000, 999999);
-            session()->put('admin_mfa_code', Hash::make($code));
-            session()->put('admin_mfa_expires_at', now()->addMinutes(10)->timestamp);
-            session()->put('admin_mfa_local_code', app()->isLocal() ? $code : null);
-        }
-
-        $code = session()->get('admin_mfa_local_code');
+        $admin = Auth::guard('admin')->user();
+        $deliveryError = $this->ensureEmailChallenge($admin, 'admin_mfa', 'sign-in');
 
         return Inertia::render('admin/auth/MfaChallenge', [
-            'developmentCode' => app()->isLocal() ? $code : null,
+            'developmentCode' => app()->isLocal() ? session('admin_mfa_local_code') : null,
+            'deliveryError' => $deliveryError,
         ]);
+    }
+
+    private function deliveryTarget(Admin $admin): string
+    {
+        return hash('sha256', $admin->getKey().'|'.Str::lower($admin->email));
+    }
+
+    private function ensureEmailChallenge(Admin $admin, string $prefix, string $purpose): ?string
+    {
+        $target = $this->deliveryTarget($admin);
+        if (session()->has($prefix.'_code')
+            && session($prefix.'_delivery_target') === $target
+            && now()->timestamp < (int) session($prefix.'_expires_at', 0)) {
+            return null;
+        }
+
+        session()->forget([$prefix.'_code', $prefix.'_expires_at', $prefix.'_local_code', $prefix.'_delivery_target']);
+
+        // Never generate a production challenge that is silently sent to a log or array mailer.
+        if (! app()->isLocal() && ! app()->runningUnitTests()
+            && config('mail.default') !== 'smtp') {
+            return 'Administrator email verification is unavailable. Contact the election administrator.';
+        }
+
+        $code = (string) random_int(100000, 999999);
+        try {
+            $admin->notify(new AdminVerificationCodeNotification($code, $purpose));
+        } catch (\\Throwable $exception) {
+            // Do not log the verification code, mail credentials, or message contents.
+            \\Illuminate\\Support\\Facades\\Log::warning('Administrator verification email failed', [
+                'exception_class' => get_class($exception),
+            ]);
+
+            return 'The verification email could not be sent. Check the mail configuration and try again.';
+        }
+
+        session()->put($prefix.'_code', Hash::make($code));
+        session()->put($prefix.'_expires_at', now()->addMinutes(10)->timestamp);
+        session()->put($prefix.'_delivery_target', $target);
+        if (app()->isLocal()) {
+            session()->put($prefix.'_local_code', $code);
+        }
+
+        return null;
     }
 
     public function mfaVerify(Request $request)
     {
-        $request->validate(['code' => ['required', 'string']]);
+        $request->validate(['code' => ['required', 'string', 'regex:/^[0-9]{6}$/']]);
         $stored = $request->session()->get('admin_mfa_code');
         $expiresAt = (int) $request->session()->get('admin_mfa_expires_at', 0);
 
-        if (! $stored || now()->timestamp > $expiresAt || ! Hash::check($request->input('code'), $stored)) {
+        if (! $stored || session('admin_mfa_delivery_target') !== $this->deliveryTarget(Auth::guard('admin')->user()) || now()->timestamp > $expiresAt || ! Hash::check($request->input('code'), $stored)) {
             throw ValidationException::withMessages(['code' => 'The verification code is invalid or expired.']);
         }
 
-        $request->session()->forget(['admin_mfa_code', 'admin_mfa_expires_at']);
+        $request->session()->forget(['admin_mfa_code', 'admin_mfa_expires_at', 'admin_mfa_local_code', 'admin_mfa_delivery_target']);
         $request->session()->put('admin_mfa_verified', true);
 
         return redirect()->route('admin.overview');

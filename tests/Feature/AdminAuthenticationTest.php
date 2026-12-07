@@ -3,8 +3,10 @@
 namespace Tests\Feature;
 
 use App\Models\Admin;
+use App\Notifications\AdminVerificationCodeNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
 class AdminAuthenticationTest extends TestCase
@@ -132,6 +134,7 @@ class AdminAuthenticationTest extends TestCase
 
     public function test_remembered_administrator_still_completes_mfa_challenge(): void
     {
+        Notification::fake();
         $admin = Admin::create([
             'name' => 'Remembered Admin',
             'username' => 'remembered',
@@ -158,5 +161,10 @@ class AdminAuthenticationTest extends TestCase
             ->assertInertia(fn ($page) => $page->component('admin/auth/MfaChallenge'));
 
         $this->assertNotEmpty(session('admin_mfa_code'));
+        Notification::assertSentTo($admin, AdminVerificationCodeNotification::class, function ($notification, $channels) {
+            return in_array('mail', $channels, true) && Hash::check($notification->code, session('admin_mfa_code'));
+        });
+        $this->get('/admin/mfa/challenge')->assertOk();
+        Notification::assertSentToTimes($admin, AdminVerificationCodeNotification::class, 1);
     }
 }
