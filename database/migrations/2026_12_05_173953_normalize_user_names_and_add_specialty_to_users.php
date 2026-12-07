@@ -4,7 +4,6 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use RuntimeException;
 
 return new class extends Migration
 {
@@ -21,7 +20,7 @@ return new class extends Migration
                 if ($lastName === '') {
                     $lastSpace = strrpos($firstName, ' ');
                     if ($lastSpace === false) {
-                        throw new RuntimeException("A last name could not be inferred for user ID {$user->id}.");
+                        throw new \RuntimeException("A last name could not be inferred for user ID {$user->id}.");
                     }
 
                     $lastName = trim(substr($firstName, $lastSpace + 1));
@@ -29,7 +28,7 @@ return new class extends Migration
                 }
 
                 if ($firstName === '' || $lastName === '') {
-                    throw new RuntimeException("A complete name could not be inferred for user ID {$user->id}.");
+                    throw new \RuntimeException("A complete name could not be inferred for user ID {$user->id}.");
                 }
 
                 DB::table('users')
