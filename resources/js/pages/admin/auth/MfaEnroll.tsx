@@ -8,7 +8,7 @@ export default function MfaEnroll({ secret, developmentCode, deliveryError }: { 
             <section className="admin-auth-card">
                 <h1>Set up two-step verification</h1>
                 <p>Enter the six-digit code sent to your registered administrator email address to confirm setup.</p>
-                {deliveryError && <p role="alert" className="admin-field-error">{deliveryError} Refresh the page to retry.</p>
+                {deliveryError && <p role="alert" className="admin-field-error">{deliveryError} Refresh the page to retry.</p>}
                 <div className="admin-mfa-secret"><span>Setup secret</span><code>{secret}</code></div>
                 {developmentCode && <div className="admin-mfa-code"><strong>Local development code</strong><code>{developmentCode}</code></div>}
                 <Form action={appPath('/admin/mfa/confirm')} method="post" className="admin-auth-form">
