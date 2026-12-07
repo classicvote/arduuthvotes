@@ -165,9 +165,9 @@ class AuthController extends Controller
         $code = (string) random_int(100000, 999999);
         try {
             $admin->notify(new AdminVerificationCodeNotification($code, $purpose));
-        } catch (\\Throwable $exception) {
+        } catch (\Throwable $exception) {
             // Do not log the verification code, mail credentials, or message contents.
-            \\Illuminate\\Support\\Facades\\Log::warning('Administrator verification email failed', [
+            \Illuminate\Support\Facades\Log::warning('Administrator verification email failed', [
                 'exception_class' => get_class($exception),
             ]);
 
