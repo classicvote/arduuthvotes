@@ -33,3 +33,9 @@ Thumbs.db
 /storage/app/public/*
 !/storage/app/public/.gitignore
 /.claude/
+
+# Private database backups must never be committed.
+ard_uuth_election.sql
+ard_uuth_postgres_private_import.sql
+*.sql.gz
+*.dump
