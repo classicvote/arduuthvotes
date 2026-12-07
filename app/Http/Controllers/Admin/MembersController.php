@@ -101,7 +101,7 @@ class MembersController extends Controller
                     'id' => $user->getKey(),
                     'canDelete' => $superAdmin && ! $user->has_any_participation && ! $user->has_protected_entry,
                     'canEditEmail' => $superAdmin && ! $user->has_email_locked_entry && ! $user->has_email_locked_participation,
-                    'deleteBlockReason' => $user->has_any_participation ? 'This member has a participation record.' : ($user->has_protected_entry ? 'This member belongs to a protected election register.' : null),
+                    'deleteBlockReason' => $user->has_any_participation ? 'This member has a participation record.' : ($user->has_protected_entry ? 'This member is registered in an election with protected voting history or an active or completed schedule. Deleting the registration could change election statistics.' : null),
                     'firstName' => $user->first_name,
                     'lastName' => $user->last_name,
                     'email' => $user->email,

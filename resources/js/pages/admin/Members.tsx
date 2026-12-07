@@ -66,6 +66,15 @@ export default function Members({ members, metrics, filters, importPreview, impo
     const [eligibilityMenuOpen, setEligibilityMenuOpen] = useState(false);
     const [editingMember, setEditingMember] = useState<Member | null>(null);
     const [deletingId, setDeletingId] = useState<number | null>(null);
+    const [deleteTarget, setDeleteTarget] = useState<Member | null>(null);
+    const [deleteError, setDeleteError] = useState('');
+    const deleteDialog = useRef<HTMLDialogElement>(null);
+    useEffect(() => {
+        const dialog = deleteDialog.current;
+        if (!dialog) return;
+        if (deleteTarget && !dialog.open) dialog.showModal();
+        if (!deleteTarget && dialog.open) dialog.close();
+    }, [deleteTarget]);
     const [uploading, setUploading] = useState(false);
     const importDialog = useRef<HTMLDialogElement>(null);
     const { props } = usePage();
@@ -132,15 +141,22 @@ export default function Members({ members, metrics, filters, importPreview, impo
 
     const deleteMember = (member: Member) => {
         if (deletingId !== null) return;
-        if (!member.canDelete) {
-            window.alert(member.deleteBlockReason || 'This member is protected from deletion.');
-            return;
-        }
-        if (!window.confirm(`Permanently delete ${member.firstName} ${member.lastName} (${member.email})? This cannot be undone.`)) return;
-        setDeletingId(member.id);
-        router.delete(appPath(`/admin/members/${member.id}`), {
+        setDeleteError('');
+        setDeleteTarget(member);
+    };
+
+    const confirmDelete = () => {
+        if (!deleteTarget?.canDelete || deletingId !== null) return;
+        const id = deleteTarget.id;
+        setDeletingId(id);
+        setDeleteError('');
+        router.delete(appPath(`/admin/members/${id}`), {
             preserveScroll: true,
-            onSuccess: () => setSelectedIds((ids) => ids.filter((id) => id !== member.id)),
+            onSuccess: () => {
+                setSelectedIds((ids) => ids.filter((value) => value !== id));
+                setDeleteTarget(null);
+            },
+            onError: (errors) => setDeleteError(errors.member || 'Deletion failed. Refresh the register and try again.'),
             onFinish: () => setDeletingId(null),
         });
     };
@@ -379,6 +395,20 @@ export default function Members({ members, metrics, filters, importPreview, impo
                 )}
             </dialog>
 
+            <dialog ref={deleteDialog} className="members-import-dialog edit-member-dialog" aria-labelledby="delete-member-title" onCancel={(event) => { event.preventDefault(); if (deletingId === null) setDeleteTarget(null); }}>
+                {deleteTarget && <>
+                    <div className="members-dialog-heading">
+                        <div><h2 id="delete-member-title">{deleteTarget.canDelete ? 'Delete member permanently?' : 'Member record protected'}</h2><p>{deleteTarget.firstName} {deleteTarget.lastName} · {deleteTarget.email}</p></div>
+                        <button type="button" disabled={deletingId !== null} aria-label="Close delete dialog" onClick={() => setDeleteTarget(null)}><X /></button>
+                    </div>
+                    {deleteTarget.canDelete ? <p>This removes the user from the database and cannot be undone.</p> : <p className="members-feedback error" role="alert">{deleteTarget.deleteBlockReason || 'This member cannot be removed without affecting election records.'} No data has been deleted.</p>}
+                    {deleteError && <p className="members-feedback error" role="alert">{deleteError}</p>}
+                    <div className="members-dialog-actions">
+                        <button type="button" className="members-cancel-button" disabled={deletingId !== null} onClick={() => setDeleteTarget(null)}>{deleteTarget.canDelete ? 'Cancel' : 'Close'}</button>
+                        {deleteTarget.canDelete && <button type="button" className="members-upload-button" disabled={deletingId !== null} onClick={confirmDelete}>{deletingId !== null ? 'Deleting…' : 'Delete permanently'}</button>}
+                    </div>
+                </>}
+            </dialog>
             {editingMember && (
                 <EditMemberDialog member={editingMember} canManageIdentity={canManageIdentity} onClose={() => setEditingMember(null)} />
             )}
