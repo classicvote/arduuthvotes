@@ -981,6 +981,11 @@ a { color: inherit; }
 .election-settings-access li > strong { border-radius:99px; background:#e5ffac; color:#17543b; padding:4px 9px; font-size:11px; line-height:1.2; text-align:center; }
 .election-settings-access li > strong.is-attention { background:#fff0d0; color:#79500b; }
 .election-schedule-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 14px; }
+.election-date-mode { justify-self:start; border:1px solid #aeb7c5; border-radius:8px; padding:7px 11px; background:#fff; color:#15543a; font:inherit; font-size:13px; cursor:pointer; text-align:left; }
+.election-date-mode:focus-visible { outline:3px solid rgba(195,228,59,.55); }
+.election-date-mode:disabled { opacity:.65; cursor:not-allowed; }
+.election-schedule-fields input[type=date],.election-schedule-fields input[type=time] { box-sizing:border-box; max-width:100%; min-width:0; }
+@media (max-width:480px) { .election-schedule-fields { grid-template-columns:minmax(0,1fr); } }
 .election-settings-duration { min-height:38px; display:flex; align-items:center; gap:9px; border-radius:8px; background:#e9ffb9; color:#16523b; padding:7px 11px; font-size:14px; line-height:1.35; }
 .election-settings-duration svg { width:22px; height:22px; flex:none; }
 .election-settings-help { margin:0; color:#26334a; font-size:13px; line-height:1.4; }

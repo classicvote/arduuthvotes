@@ -386,6 +386,28 @@ class AdminElectionSettingsTest extends TestCase
                 ->where('timezone', $election->timezone));
     }
 
+    public function test_lagos_dates_round_trip_across_utc_midnight(): void
+    {
+        $election = $this->createElection();
+        $opensAt = CarbonImmutable::parse('2026-06-05 23:45:00', 'Africa/Lagos');
+        $closesAt = CarbonImmutable::parse('2026-06-06 00:30:00', 'Africa/Lagos');
+        $admin = $this->authenticateSuperAdmin();
+        $admin->patch('/admin/election-settings', $this->settingsPayload($opensAt, $closesAt, 'Africa/Lagos'))->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertTrue($election->fresh()->opens_at->equalTo($opensAt->utc()));
+        $this->assertTrue($election->fresh()->closes_at->equalTo($closesAt->utc()));
+        $admin->get('/admin/election-settings')->assertInertia(fn ($page) => $page
+            ->where('electionSettings.openDate', '2026-06-05')
+            ->where('electionSettings.openTime', '23:45')
+            ->where('electionSettings.closeDate', '2026-06-06')
+            ->where('electionSettings.closeTime', '00:30'));
+    }
+
+    public function test_impossible_calendar_date_is_rejected(): void
+    {
+        $opensAt = CarbonImmutable::now('Africa/Lagos')->addDays(3);
+        $this->authenticateSuperAdmin()->patch('/admin/election-settings', $this->settingsPayload($opensAt, $opensAt->addHours(4), 'Africa/Lagos', ['open_date' => '2026-06-31']))->assertSessionHasErrors('open_date');
+    }
+
     private function authenticateSuperAdmin(): self
     {
         $admin = Admin::query()->create([

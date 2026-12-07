@@ -2066,6 +2066,8 @@ function ElectionSettingsSection({ section, settings }: { section: string; setti
     const [settingsError, setSettingsError] = useState('');
     const [resetModalOpen, setResetModalOpen] = useState(false);
     const openingDateInput = useRef<HTMLInputElement>(null);
+    const scheduleForm = useRef<HTMLFormElement>(null);
+    const [manualDates, setManualDates] = useState(false);
     const statusLabels = {
         draft: 'Draft · Not scheduled',
         scheduled: 'Poll scheduled',
@@ -2078,6 +2080,9 @@ function ElectionSettingsSection({ section, settings }: { section: string; setti
         timezones.push(form.data.timezone);
     }
     const canEdit = settings.canEdit;
+    const validOpeningDate = isValidScheduleDate(form.data.open_date);
+    const validClosingDate = isValidScheduleDate(form.data.close_date);
+    const closingDateTooEarly = validOpeningDate && validClosingDate && form.data.close_date < form.data.open_date;
     const duration = formatVotingDuration(
         form.data.open_date,
         form.data.open_time,
@@ -2085,8 +2090,29 @@ function ElectionSettingsSection({ section, settings }: { section: string; setti
         form.data.close_time,
     );
 
+    const validateScheduleInputs = () => {
+        setNotice('');
+        setSettingsError('');
+        if (!isValidScheduleDate(form.data.open_date)) {
+            form.setError('open_date', 'Enter a valid opening date in YYYY-MM-DD format.');
+            return false;
+        }
+        if (!isValidScheduleDate(form.data.close_date)) {
+            form.setError('close_date', 'Enter a valid closing date in YYYY-MM-DD format.');
+            return false;
+        }
+        if (form.data.close_date < form.data.open_date) {
+            form.setError('close_date', 'Closing date cannot be earlier than opening date.');
+            return false;
+        }
+        if (!scheduleForm.current?.reportValidity()) return false;
+        form.clearErrors();
+        return true;
+    };
+
     const saveDraft = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
+        if (!validateScheduleInputs()) return;
         setNotice('');
         setSettingsError('');
         form.patch(appPath('/admin/election-settings'), {
@@ -2101,6 +2127,7 @@ function ElectionSettingsSection({ section, settings }: { section: string; setti
     };
 
     const schedulePoll = () => {
+        if (!validateScheduleInputs()) return;
         setNotice('');
         setSettingsError('');
         form.post(appPath('/admin/election-settings/schedule'), {
@@ -2120,10 +2147,7 @@ function ElectionSettingsSection({ section, settings }: { section: string; setti
         form.post(appPath('/admin/election-settings/reset'), {
             preserveScroll: true,
             onSuccess: () => {
-                form.setData('open_date', '');
-                form.setData('open_time', '');
-                form.setData('close_date', '');
-                form.setData('close_time', '');
+                form.setData((current) => ({ ...current, open_date: '', open_time: '', close_date: '', close_time: '' }));
                 form.clearErrors();
                 setResetModalOpen(false);
                 setNotice('Saved poll schedule cleared. Update the dates and times before scheduling again.');
@@ -2172,7 +2196,7 @@ function ElectionSettingsSection({ section, settings }: { section: string; setti
             {settingsError && <p className="election-settings-error" role="alert">{settingsError}</p>}
             {notice && <p className="election-settings-success" role="status">{notice}</p>}
 
-            <form className="election-settings-form" onSubmit={saveDraft}>
+            <form ref={scheduleForm} className="election-settings-form" onSubmit={saveDraft}>
                 <div className="election-settings-grid">
                     <section className="admin-card election-settings-details" aria-labelledby="election-details-title">
                         <h3 id="election-details-title">Election details</h3>
@@ -2222,15 +2246,30 @@ function ElectionSettingsSection({ section, settings }: { section: string; setti
 
                     <section className="admin-card election-settings-schedule" aria-labelledby="poll-schedule-title">
                         <h3 id="poll-schedule-title">Poll schedule</h3>
+                        <p className="election-settings-help">Dates and times use {timezoneLabel(form.data.timezone)}. Select a calendar date or enter it manually.</p>
+                        <button type="button" className="election-date-mode" disabled={!canEdit || form.processing} onClick={() => {
+                            if (manualDates && ((form.data.open_date && !isValidScheduleDate(form.data.open_date)) || (form.data.close_date && !isValidScheduleDate(form.data.close_date)))) {
+                                setSettingsError('Correct the date format before switching to the calendar picker.');
+                                return;
+                            }
+                            setSettingsError('');
+                            setManualDates((current) => !current);
+                        }}>{manualDates ? 'Use calendar picker' : 'Enter dates manually (YYYY-MM-DD)'}</button>
                         <div className="election-schedule-fields">
                             <label className="election-settings-field">
                                 <span>Opening date</span>
                                 <input
                                     ref={openingDateInput}
-                                    type="date"
+                                    type={manualDates ? 'text' : 'date'}
+                                    placeholder={manualDates ? 'YYYY-MM-DD' : undefined}
+                                    pattern={manualDates ? '[0-9]{4}-[0-9]{2}-[0-9]{2}' : undefined}
+                                    maxLength={manualDates ? 10 : undefined}
                                     value={form.data.open_date}
                                     disabled={!canEdit || form.processing}
-                                    onChange={(event) => form.setData('open_date', event.currentTarget.value)}
+                                    onChange={(event) => {
+                                        form.setData('open_date', event.currentTarget.value);
+                                        form.clearErrors('open_date', 'close_date', 'close_time');
+                                    }}
                                     required
                                 />
                                 {form.errors.open_date && <small className="election-settings-field-error" role="alert">{form.errors.open_date}</small>}
@@ -2249,10 +2288,17 @@ function ElectionSettingsSection({ section, settings }: { section: string; setti
                             <label className="election-settings-field">
                                 <span>Closing date</span>
                                 <input
-                                    type="date"
+                                    type={manualDates ? 'text' : 'date'}
+                                    placeholder={manualDates ? 'YYYY-MM-DD' : undefined}
+                                    pattern={manualDates ? '[0-9]{4}-[0-9]{2}-[0-9]{2}' : undefined}
+                                    maxLength={manualDates ? 10 : undefined}
+                                    min={!manualDates && validOpeningDate ? form.data.open_date : undefined}
                                     value={form.data.close_date}
                                     disabled={!canEdit || form.processing}
-                                    onChange={(event) => form.setData('close_date', event.currentTarget.value)}
+                                    onChange={(event) => {
+                                        form.setData('close_date', event.currentTarget.value);
+                                        form.clearErrors('close_date', 'close_time');
+                                    }}
                                     required
                                 />
                                 {form.errors.close_date && <small className="election-settings-field-error" role="alert">{form.errors.close_date}</small>}
@@ -2269,6 +2315,7 @@ function ElectionSettingsSection({ section, settings }: { section: string; setti
                                 {form.errors.close_time && <small className="election-settings-field-error" role="alert">{form.errors.close_time}</small>}
                             </label>
                         </div>
+                        {closingDateTooEarly && <p className="election-settings-field-error" role="alert">Closing date cannot be earlier than opening date.</p>}
                         <div className="election-settings-duration">
                             <Clock3 aria-hidden="true" />
                             <strong>{duration ? `Voting duration: ${duration}` : 'Set a closing time after opening'}</strong>
@@ -2620,8 +2667,14 @@ function timezoneLabel(timezone: string): string {
     return timezone === 'UTC' ? 'UTC (Coordinated Universal Time)' : timezone;
 }
 
+function isValidScheduleDate(value: string): boolean {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const date = new Date(value + 'T00:00:00Z');
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 function formatVotingDuration(openDate: string, openTime: string, closeDate: string, closeTime: string): string | null {
-    if (!openDate || !openTime || !closeDate || !closeTime) {
+    if (!isValidScheduleDate(openDate) || !openTime || !isValidScheduleDate(closeDate) || !closeTime) {
         return null;
     }
 
@@ -2640,7 +2693,7 @@ function formatVotingDuration(openDate: string, openTime: string, closeDate: str
 }
 
 function formatSettingsDateTime(date: string, time: string, timezone: string): string {
-    if (!date || !time) {
+    if (!isValidScheduleDate(date) || !time) {
         return 'Closing time not scheduled';
     }
 
