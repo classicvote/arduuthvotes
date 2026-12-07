@@ -24,7 +24,11 @@ if [ -z "${APP_URL:-}" ]; then
     export APP_URL="$RENDER_EXTERNAL_URL"
 fi
 if [ "${1:-}" = migrate ]; then
-    exec php artisan migrate --force
+    php artisan migrate --force
+    if [ -n "${PRIVATE_RESTORE_SHA256:-}" ]; then
+        php docker/private-restore.php
+    fi
+    exit 0
 fi
 mkdir -p storage/app/public storage/framework/cache/data storage/framework/sessions storage/framework/views bootstrap/cache
 chown -R www-data:www-data storage bootstrap/cache
