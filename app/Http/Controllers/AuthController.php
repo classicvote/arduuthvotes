@@ -85,6 +85,7 @@ class AuthController extends Controller
         $code = (string) random_int(100000, 999999);
         $request->session()->put('login_code_hash', Hash::make($code));
         $request->session()->put('login_code_user_id', $user->getKey());
+        $request->session()->put('login_code_email', Str::lower($user->email));
         $request->session()->put('login_code_expires_at', now()->addMinutes(5)->timestamp);
 
         $user->notify(new LoginVerificationCodeNotification($code));
@@ -162,6 +163,7 @@ class AuthController extends Controller
 
         return User::query()
             ->whereKey($userId)
+            ->whereRaw('LOWER(email) = ?', [(string) $request->session()->get('login_code_email')])
             ->where('role', 'voter')
             ->whereNotNull('email_verified_at')
             ->whereNotNull('password_changed_at')
@@ -174,6 +176,7 @@ class AuthController extends Controller
         $request->session()->forget([
             'login_code_hash',
             'login_code_user_id',
+            'login_code_email',
             'login_code_expires_at',
             'login_code_development',
             'login_email',

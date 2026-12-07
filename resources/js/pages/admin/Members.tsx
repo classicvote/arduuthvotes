@@ -16,6 +16,7 @@ type Member = {
     specialty: string | null;
     eligible: boolean;
     votingStatus: 'voted' | 'not_voted';
+    canManageIdentity: boolean;
 };
 
 type PageLink = { url: string | null; label: string; active: boolean };
@@ -53,13 +54,16 @@ type Props = {
     importPreview: ImportPreview | null;
     importResult: { created: number; updated: number } | null;
     electionOpen: boolean;
+    canManageIdentity: boolean;
+    memberMessage: string | null;
 };
 
-export default function Members({ members, metrics, filters, importPreview, importResult, electionOpen }: Props) {
+export default function Members({ members, metrics, filters, importPreview, importResult, electionOpen, canManageIdentity, memberMessage }: Props) {
     const [search, setSearch] = useState(filters.q);
     const [selectedIds, setSelectedIds] = useState<number[]>([]);
     const [eligibilityMenuOpen, setEligibilityMenuOpen] = useState(false);
     const [editingMember, setEditingMember] = useState<Member | null>(null);
+    const [deletingId, setDeletingId] = useState<number | null>(null);
     const [uploading, setUploading] = useState(false);
     const importDialog = useRef<HTMLDialogElement>(null);
     const { props } = usePage();
@@ -124,6 +128,17 @@ export default function Members({ members, metrics, filters, importPreview, impo
         });
     };
 
+    const deleteMember = (member: Member) => {
+        if (!member.canManageIdentity || deletingId !== null) return;
+        if (!window.confirm(`Permanently delete ${member.firstName} ${member.lastName} (${member.email})? This cannot be undone.`)) return;
+        setDeletingId(member.id);
+        router.delete(appPath(`/admin/members/${member.id}`), {
+            preserveScroll: true,
+            onSuccess: () => setSelectedIds((ids) => ids.filter((id) => id !== member.id)),
+            onFinish: () => setDeletingId(null),
+        });
+    };
+
     return (
         <AdminLayout section="members">
             <div className="members-heading">
@@ -149,6 +164,8 @@ export default function Members({ members, metrics, filters, importPreview, impo
                 </div>
             </div>
 
+            {memberMessage && <p className="members-feedback success" role="status">{memberMessage}</p>}
+            {errors?.member && <p className="members-feedback error" role="alert">{errors.member}</p>}
             {importResult && (
                 <p className="members-feedback success" role="status">
                     Import complete: {importResult.created} added, {importResult.updated} existing member records updated.
@@ -245,7 +262,8 @@ export default function Members({ members, metrics, filters, importPreview, impo
                                     <td>{member.specialty || '—'}</td>
                                     <td><StatusBadge kind={member.eligible ? 'eligible' : 'ineligible'} /></td>
                                     <td><StatusBadge kind={member.votingStatus} /></td>
-                                    <td><button className="members-edit-button" type="button" onClick={() => setEditingMember(member)}>Edit</button></td>
+                                    <td><button className="members-edit-button" type="button" onClick={() => setEditingMember(member)}>Edit</button>
+                                {canManageIdentity && <button className="members-edit-button" type="button" disabled={!member.canManageIdentity || deletingId !== null} title={member.canManageIdentity ? 'Permanently delete member' : 'Protected election record'} onClick={() => deleteMember(member)}>{deletingId === member.id ? 'Deleting...' : 'Delete'}</button>}</td>
                                 </tr>
                             ))}
                         </tbody>
@@ -260,6 +278,7 @@ export default function Members({ members, metrics, filters, importPreview, impo
                                 <MemberCheckbox member={member} checked={selectedIds.includes(member.id)} onChange={() => toggleMember(member.id)} />
                                 <MemberIdentity member={member} />
                                 <button className="members-edit-button" type="button" onClick={() => setEditingMember(member)}>Edit</button>
+                                {canManageIdentity && <button className="members-edit-button" type="button" disabled={!member.canManageIdentity || deletingId !== null} title={member.canManageIdentity ? 'Permanently delete member' : 'Protected election record'} onClick={() => deleteMember(member)}>{deletingId === member.id ? 'Deleting...' : 'Delete'}</button>}
                             </div>
                             <div className="members-mobile-details">
                                 <div><span>Eligibility</span><StatusBadge kind={member.eligible ? 'eligible' : 'ineligible'} /></div>
@@ -355,7 +374,7 @@ export default function Members({ members, metrics, filters, importPreview, impo
             </dialog>
 
             {editingMember && (
-                <EditMemberDialog member={editingMember} onClose={() => setEditingMember(null)} />
+                <EditMemberDialog member={editingMember} canManageIdentity={canManageIdentity} onClose={() => setEditingMember(null)} />
             )}
             {errors?.file && <div className="sr-only" role="alert">{errors.file}</div>}
             <div className="sr-only" aria-live="polite">
@@ -399,12 +418,13 @@ function StatusBadge({ kind }: { kind: 'eligible' | 'ineligible' | 'voted' | 'no
     return <span className={`members-status-badge ${kind}`}>{label}</span>;
 }
 
-function EditMemberDialog({ member, onClose }: { member: Member; onClose: () => void }) {
+function EditMemberDialog({ member, canManageIdentity, onClose }: { member: Member; canManageIdentity: boolean; onClose: () => void }) {
     const dialog = useRef<HTMLDialogElement>(null);
     const form = useForm({
         first_name: member.firstName,
         last_name: member.lastName,
         specialty: member.specialty || '',
+        email: member.email,
     });
 
     useEffect(() => {
@@ -413,7 +433,9 @@ function EditMemberDialog({ member, onClose }: { member: Member; onClose: () => 
 
     const submit = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
-        form.patch(`/admin/members/${member.id}`, {
+        if (member.canManageIdentity && form.data.email.trim().toLowerCase() !== member.email.toLowerCase() && !window.confirm('Changing this email resets the member’s sign-in credentials. Continue?')) return;
+        form.transform(({ email, ...details }) => member.canManageIdentity ? { ...details, email } : details);
+        form.patch(appPath(`/admin/members/${member.id}`), {
             preserveScroll: true,
             onSuccess: () => {
                 dialog.current?.close();
@@ -436,6 +458,7 @@ function EditMemberDialog({ member, onClose }: { member: Member; onClose: () => 
             {form.errors.first_name && <span className="members-feedback error">{form.errors.first_name}</span>}
             <label>Last name<input value={form.data.last_name} onChange={(event) => form.setData('last_name', event.target.value)} required /></label>
             {form.errors.last_name && <span className="members-feedback error">{form.errors.last_name}</span>}
+            {canManageIdentity && <><label>Email<input type="email" value={form.data.email} onChange={(event) => form.setData('email', event.target.value)} required disabled={!member.canManageIdentity} /></label>{form.errors.email && <span className="members-feedback error">{form.errors.email}</span>}<p>{member.canManageIdentity ? 'Changing the email requires new password setup.' : 'Email changes are locked for protected election records.'}</p></>}
             <label>Specialty<input value={form.data.specialty} onChange={(event) => form.setData('specialty', event.target.value)} /></label>
             {form.errors.specialty && <span className="members-feedback error">{form.errors.specialty}</span>}
             <div className="members-dialog-actions">

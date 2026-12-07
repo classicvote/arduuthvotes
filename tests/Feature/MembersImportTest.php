@@ -190,6 +190,40 @@ class MembersImportTest extends TestCase
         ]);
     }
 
+    public function test_super_admin_can_change_email_and_delete_unprotected_member(): void
+    {
+        $admin = $this->authenticateMemberManager();
+        $admin->forceFill(['role' => 'super_admin'])->save();
+        $user = User::factory()->create(['role' => 'voter', 'email' => 'old@example.test']);
+        $this->patch('/admin/members/'.$user->id, ['first_name' => 'Updated', 'last_name' => 'Member', 'email' => 'new@example.test'])->assertRedirect();
+        $this->assertDatabaseHas('users', ['id' => $user->id, 'email' => 'new@example.test', 'email_verified_at' => null, 'must_change_password' => true]);
+        $this->assertDatabaseHas('audit_events', ['admin_id' => $admin->id, 'action' => 'member.email_updated']);
+        $this->delete('/admin/members/'.$user->id)->assertRedirect();
+        $this->assertDatabaseMissing('users', ['id' => $user->id]);
+        $this->assertDatabaseHas('audit_events', ['admin_id' => $admin->id, 'action' => 'member.deleted']);
+    }
+
+    public function test_election_admin_cannot_change_email_or_delete_member(): void
+    {
+        $this->authenticateMemberManager();
+        $user = User::factory()->create(['role' => 'voter']);
+        $this->patch('/admin/members/'.$user->id, ['first_name' => 'New', 'last_name' => 'Name', 'email' => 'new@example.test'])->assertForbidden();
+        $this->delete('/admin/members/'.$user->id)->assertForbidden();
+        $this->assertDatabaseHas('users', ['id' => $user->id, 'email' => $user->email]);
+    }
+
+    public function test_super_admin_cannot_delete_member_with_participation(): void
+    {
+        $admin = $this->authenticateMemberManager();
+        $admin->forceFill(['role' => 'super_admin'])->save();
+        $election = $this->createElection(now()->addDay());
+        $user = User::factory()->create(['role' => 'voter']);
+        Participation::query()->create(['id' => (string) Str::uuid(), 'election_id' => $election->id, 'user_id' => $user->id, 'acknowledgement' => (string) Str::uuid(), 'status' => 'submitted', 'submitted_at' => now()]);
+        $this->delete('/admin/members/'.$user->id)->assertSessionHasErrors('member');
+        $this->assertDatabaseHas('users', ['id' => $user->id]);
+        $this->assertDatabaseHas('participations', ['user_id' => $user->id]);
+    }
+
     private function authenticateMemberManager(): Admin
     {
         $admin = Admin::query()->create([

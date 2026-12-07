@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Admin;
+use App\Models\AuditEvent;
 use App\Models\Election;
 use App\Models\ElectorEntry;
 use App\Models\User;
@@ -71,6 +72,12 @@ class MembersController extends Controller
                 ->whereNotNull('submitted_at'));
         }
 
+        $superAdmin = Auth::guard('admin')->user()->isSuperAdmin();
+        $protectedElectionIds = $superAdmin ? $this->protectedElectionIds(Election::query()->get()) : [];
+        $membersQuery->withExists([
+            'participations as has_any_participation',
+            'electorEntries as has_protected_entry' => fn (Builder $query) => $query->whereIn('election_id', $protectedElectionIds),
+        ]);
         $membersQuery->with([
             'electorEntries' => fn (HasMany $query) => $election
                 ? $query->where('election_id', $election->getKey())
@@ -85,9 +92,10 @@ class MembersController extends Controller
             ->orderBy('last_name')
             ->paginate((int) ($filters['perPage'] ?? 10))
             ->withQueryString()
-            ->through(function (User $user): array {
+            ->through(function (User $user) use ($superAdmin): array {
                 return [
                     'id' => $user->getKey(),
+                    'canManageIdentity' => $superAdmin && ! $user->has_any_participation && ! $user->has_protected_entry,
                     'firstName' => $user->first_name,
                     'lastName' => $user->last_name,
                     'email' => $user->email,
@@ -116,6 +124,8 @@ class MembersController extends Controller
         return Inertia::render('admin/Members', [
             'admin' => Auth::guard('admin')->user(),
             'members' => $members,
+            'canManageIdentity' => $superAdmin,
+            'memberMessage' => $request->session()->get('member_message'),
             'metrics' => [
                 'enrolled' => $total,
                 'eligible' => $eligible,
@@ -312,16 +322,107 @@ class MembersController extends Controller
     {
         $this->authorizeMemberManagement();
         abort_unless($user->role === 'voter', 404);
+        $superAdmin = Auth::guard('admin')->user()->isSuperAdmin();
+        if ($request->has('email')) {
+            abort_unless($superAdmin, 403);
+            if (is_string($request->input('email'))) {
+                $request->merge(['email' => Str::lower(trim($request->input('email')))]);
+            }
+        }
 
         $validated = $request->validate([
             'first_name' => ['required', 'string', 'max:255'],
             'last_name' => ['required', 'string', 'max:255'],
             'specialty' => ['nullable', 'string', 'max:255'],
+            'email' => ['sometimes', 'required', 'email:rfc', 'max:255'],
         ]);
 
-        $user->forceFill($validated)->save();
+        DB::transaction(function () use ($user, $validated): void {
+            $elections = Election::query()->orderBy('id')->lockForUpdate()->get();
+            $locked = User::query()->whereKey($user->getKey())->where('role', 'voter')->lockForUpdate()->firstOrFail();
+            $newEmail = $validated['email'] ?? $locked->email;
+            if ($newEmail !== $locked->email) {
+                $this->assertIdentityMutable($locked, $elections, 'email');
+                if (User::query()->whereRaw('LOWER(email) = ?', [$newEmail])->where('id', '!=', $locked->id)->exists()) {
+                    throw ValidationException::withMessages(['email' => 'This email is already registered to another user.']);
+                }
+                $this->clearMemberCredentials($locked, [$locked->email, $newEmail]);
+                $locked->forceFill([
+                    'email_verified_at' => null,
+                    'password' => Str::password(48),
+                    'password_changed_at' => null,
+                    'must_change_password' => true,
+                    'temporary_password_expires_at' => null,
+                    'remember_token' => null,
+                    'recognition_cookie_hash' => null,
+                ]);
+                $this->auditIdentityChange($locked, 'member.email_updated');
+            }
+            $locked->forceFill($validated)->save();
+        });
 
-        return back()->with('member_updated', true);
+        return back()->with('member_message', 'Member details updated. If the email changed, the member must complete password setup again.');
+    }
+
+    public function destroy(User $user): RedirectResponse
+    {
+        abort_unless(Auth::guard('admin')->user()?->isSuperAdmin(), 403);
+        abort_unless($user->role === 'voter', 404);
+
+        DB::transaction(function () use ($user): void {
+            $elections = Election::query()->orderBy('id')->lockForUpdate()->get();
+            $locked = User::query()->whereKey($user->getKey())->where('role', 'voter')->lockForUpdate()->firstOrFail();
+            $this->assertIdentityMutable($locked, $elections, 'member');
+            $this->clearMemberCredentials($locked, [$locked->email]);
+            $locked->electorEntries()->delete();
+            $this->auditIdentityChange($locked, 'member.deleted');
+            $locked->delete();
+        });
+
+        return back()->with('member_message', 'Member record deleted.');
+    }
+
+    private function protectedElectionIds($elections): array
+    {
+        return $elections->filter(fn (Election $election): bool =>
+            ! in_array($election->pollStatus(), ['draft', 'scheduled'], true)
+            || ($election->lifecycle !== 'draft' && ($election->opens_at === null || ! $election->opens_at->isFuture()))
+            || $election->published_at !== null
+            || $election->ballotEnvelopes()->exists()
+            || DB::table('result_snapshots')->where('election_id', $election->id)->exists()
+        )->modelKeys();
+    }
+
+    private function assertIdentityMutable(User $user, $elections, string $field): void
+    {
+        if ($user->participations()->exists()
+            || $user->electorEntries()->whereIn('election_id', $this->protectedElectionIds($elections))->exists()) {
+            throw ValidationException::withMessages([
+                $field => 'This record is protected by election participation or an active or completed election.',
+            ]);
+        }
+    }
+
+    private function clearMemberCredentials(User $user, array $emails): void
+    {
+        $emails = array_map(fn (string $email) => Str::lower($email), $emails);
+        DB::table('password_reset_tokens')->whereIn(DB::raw('LOWER(email)'), $emails)->delete();
+        DB::table('test_user_temp_table')->whereIn(DB::raw('LOWER(email)'), $emails)->delete();
+        if (config('session.driver') === 'database') {
+            DB::connection(config('session.connection'))->table(config('session.table'))
+                ->where('user_id', $user->id)->delete();
+        }
+    }
+
+    private function auditIdentityChange(User $user, string $action): void
+    {
+        AuditEvent::query()->create([
+            'id' => (string) Str::uuid(),
+            'admin_id' => Auth::guard('admin')->id(),
+            'action' => $action,
+            'context' => ['member_user_id' => $user->id],
+            'created_at' => now(),
+        ]);
     }
 
     private function authorizeMemberManagement(): void

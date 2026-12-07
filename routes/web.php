@@ -40,6 +40,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::get('/members/export', [AdminMembersController::class, 'downloadList'])->name('members.export');
         Route::post('/members/eligibility', [AdminMembersController::class, 'setEligibility'])->name('members.eligibility');
         Route::patch('/members/{user}', [AdminMembersController::class, 'update'])->name('members.update');
+        Route::delete('/members/{user}', [AdminMembersController::class, 'destroy'])->name('members.destroy');
         Route::get('/positions', fn () => app(AdminDashboardController::class)->page('positions'))->name('positions');
         Route::get('/candidates', [AdminCandidatesController::class, 'index'])->name('candidates');
         Route::post('/candidates', [AdminCandidatesController::class, 'store'])->name('candidates.store');
