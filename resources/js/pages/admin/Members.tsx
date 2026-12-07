@@ -16,7 +16,9 @@ type Member = {
     specialty: string | null;
     eligible: boolean;
     votingStatus: 'voted' | 'not_voted';
-    canManageIdentity: boolean;
+    canDelete: boolean;
+    canEditEmail: boolean;
+    deleteBlockReason: string | null;
 };
 
 type PageLink = { url: string | null; label: string; active: boolean };
@@ -129,7 +131,11 @@ export default function Members({ members, metrics, filters, importPreview, impo
     };
 
     const deleteMember = (member: Member) => {
-        if (!member.canManageIdentity || deletingId !== null) return;
+        if (deletingId !== null) return;
+        if (!member.canDelete) {
+            window.alert(member.deleteBlockReason || 'This member is protected from deletion.');
+            return;
+        }
         if (!window.confirm(`Permanently delete ${member.firstName} ${member.lastName} (${member.email})? This cannot be undone.`)) return;
         setDeletingId(member.id);
         router.delete(appPath(`/admin/members/${member.id}`), {
@@ -263,7 +269,7 @@ export default function Members({ members, metrics, filters, importPreview, impo
                                     <td><StatusBadge kind={member.eligible ? 'eligible' : 'ineligible'} /></td>
                                     <td><StatusBadge kind={member.votingStatus} /></td>
                                     <td><button className="members-edit-button" type="button" onClick={() => setEditingMember(member)}>Edit</button>
-                                {canManageIdentity && <button className="members-edit-button" type="button" disabled={!member.canManageIdentity || deletingId !== null} title={member.canManageIdentity ? 'Permanently delete member' : 'Protected election record'} onClick={() => deleteMember(member)}>{deletingId === member.id ? 'Deleting...' : 'Delete'}</button>}</td>
+                                {canManageIdentity && <button className="members-edit-button" type="button" disabled={deletingId !== null} title={member.canDelete ? 'Permanently delete member' : (member.deleteBlockReason || 'Protected election record')} onClick={() => deleteMember(member)}>{deletingId === member.id ? 'Deleting...' : 'Delete'}</button>}</td>
                                 </tr>
                             ))}
                         </tbody>
@@ -278,7 +284,7 @@ export default function Members({ members, metrics, filters, importPreview, impo
                                 <MemberCheckbox member={member} checked={selectedIds.includes(member.id)} onChange={() => toggleMember(member.id)} />
                                 <MemberIdentity member={member} />
                                 <button className="members-edit-button" type="button" onClick={() => setEditingMember(member)}>Edit</button>
-                                {canManageIdentity && <button className="members-edit-button" type="button" disabled={!member.canManageIdentity || deletingId !== null} title={member.canManageIdentity ? 'Permanently delete member' : 'Protected election record'} onClick={() => deleteMember(member)}>{deletingId === member.id ? 'Deleting...' : 'Delete'}</button>}
+                                {canManageIdentity && <button className="members-edit-button" type="button" disabled={deletingId !== null} title={member.canDelete ? 'Permanently delete member' : (member.deleteBlockReason || 'Protected election record')} onClick={() => deleteMember(member)}>{deletingId === member.id ? 'Deleting...' : 'Delete'}</button>}
                             </div>
                             <div className="members-mobile-details">
                                 <div><span>Eligibility</span><StatusBadge kind={member.eligible ? 'eligible' : 'ineligible'} /></div>
@@ -433,8 +439,8 @@ function EditMemberDialog({ member, canManageIdentity, onClose }: { member: Memb
 
     const submit = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
-        if (member.canManageIdentity && form.data.email.trim().toLowerCase() !== member.email.toLowerCase() && !window.confirm('Changing this email resets the member’s sign-in credentials. Continue?')) return;
-        form.transform(({ email, ...details }) => member.canManageIdentity ? { ...details, email } : details);
+        if (member.canEditEmail && form.data.email.trim().toLowerCase() !== member.email.toLowerCase() && !window.confirm('Changing this email resets the member’s sign-in credentials. Continue?')) return;
+        form.transform(({ email, ...details }) => member.canEditEmail ? { ...details, email } : details);
         form.patch(appPath(`/admin/members/${member.id}`), {
             preserveScroll: true,
             onSuccess: () => {
@@ -458,7 +464,7 @@ function EditMemberDialog({ member, canManageIdentity, onClose }: { member: Memb
             {form.errors.first_name && <span className="members-feedback error">{form.errors.first_name}</span>}
             <label>Last name<input value={form.data.last_name} onChange={(event) => form.setData('last_name', event.target.value)} required /></label>
             {form.errors.last_name && <span className="members-feedback error">{form.errors.last_name}</span>}
-            {canManageIdentity && <><label>Email<input type="email" value={form.data.email} onChange={(event) => form.setData('email', event.target.value)} required disabled={!member.canManageIdentity} /></label>{form.errors.email && <span className="members-feedback error">{form.errors.email}</span>}<p>{member.canManageIdentity ? 'Changing the email requires new password setup.' : 'Email changes are locked for protected election records.'}</p></>}
+            {canManageIdentity && <><label>Email<input type="email" value={form.data.email} onChange={(event) => form.setData('email', event.target.value)} required disabled={!member.canEditEmail} /></label>{form.errors.email && <span className="members-feedback error">{form.errors.email}</span>}<p>{member.canEditEmail ? 'Changing the email requires new password setup. Existing voting records remain unchanged.' : 'Email changes are locked during an active or suspended election.'}</p></>}
             <label>Specialty<input value={form.data.specialty} onChange={(event) => form.setData('specialty', event.target.value)} /></label>
             {form.errors.specialty && <span className="members-feedback error">{form.errors.specialty}</span>}
             <div className="members-dialog-actions">

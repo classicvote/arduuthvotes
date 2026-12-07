@@ -224,6 +224,20 @@ class MembersImportTest extends TestCase
         $this->assertDatabaseHas('participations', ['user_id' => $user->id]);
     }
 
+    public function test_super_admin_can_correct_email_of_member_after_election_closes_without_removing_participation(): void
+    {
+        $admin = $this->authenticateMemberManager();
+        $admin->forceFill(['role' => 'super_admin'])->save();
+        $election = $this->createElection(now()->subDays(2));
+        $election->forceFill(['lifecycle' => 'closed', 'closes_at' => now()->subDay()])->save();
+        $user = User::factory()->create(['role' => 'voter']);
+        Participation::query()->create(['id' => (string) Str::uuid(), 'election_id' => $election->id, 'user_id' => $user->id, 'acknowledgement' => (string) Str::uuid(), 'status' => 'submitted', 'submitted_at' => now()->subDays(2)]);
+        $this->patch('/admin/members/'.$user->id, ['first_name' => 'Corrected', 'last_name' => 'Member', 'email' => 'corrected@example.test'])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('users', ['id' => $user->id, 'email' => 'corrected@example.test']);
+        $this->assertDatabaseHas('participations', ['user_id' => $user->id]);
+        $this->delete('/admin/members/'.$user->id)->assertSessionHasErrors('member');
+    }
+
     private function authenticateMemberManager(): Admin
     {
         $admin = Admin::query()->create([

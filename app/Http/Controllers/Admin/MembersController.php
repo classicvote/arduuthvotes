@@ -73,10 +73,14 @@ class MembersController extends Controller
         }
 
         $superAdmin = Auth::guard('admin')->user()->isSuperAdmin();
-        $protectedElectionIds = $superAdmin ? $this->protectedElectionIds(Election::query()->get()) : [];
+        $elections = $superAdmin ? Election::query()->get() : collect();
+        $protectedElectionIds = $superAdmin ? $this->protectedElectionIds($elections) : [];
+        $emailLockedElectionIds = $superAdmin ? $this->emailLockedElectionIds($elections) : [];
         $membersQuery->withExists([
             'participations as has_any_participation',
             'electorEntries as has_protected_entry' => fn (Builder $query) => $query->whereIn('election_id', $protectedElectionIds),
+            'electorEntries as has_email_locked_entry' => fn (Builder $query) => $query->whereIn('election_id', $emailLockedElectionIds),
+            'participations as has_email_locked_participation' => fn (Builder $query) => $query->whereIn('election_id', $emailLockedElectionIds),
         ]);
         $membersQuery->with([
             'electorEntries' => fn (HasMany $query) => $election
@@ -95,7 +99,9 @@ class MembersController extends Controller
             ->through(function (User $user) use ($superAdmin): array {
                 return [
                     'id' => $user->getKey(),
-                    'canManageIdentity' => $superAdmin && ! $user->has_any_participation && ! $user->has_protected_entry,
+                    'canDelete' => $superAdmin && ! $user->has_any_participation && ! $user->has_protected_entry,
+                    'canEditEmail' => $superAdmin && ! $user->has_email_locked_entry && ! $user->has_email_locked_participation,
+                    'deleteBlockReason' => $user->has_any_participation ? 'This member has a participation record.' : ($user->has_protected_entry ? 'This member belongs to a protected election register.' : null),
                     'firstName' => $user->first_name,
                     'lastName' => $user->last_name,
                     'email' => $user->email,
@@ -342,7 +348,11 @@ class MembersController extends Controller
             $locked = User::query()->whereKey($user->getKey())->where('role', 'voter')->lockForUpdate()->firstOrFail();
             $newEmail = $validated['email'] ?? $locked->email;
             if ($newEmail !== $locked->email) {
-                $this->assertIdentityMutable($locked, $elections, 'email');
+                $emailLockedIds = $this->emailLockedElectionIds($elections);
+                if ($locked->electorEntries()->whereIn('election_id', $emailLockedIds)->exists()
+                    || $locked->participations()->whereIn('election_id', $emailLockedIds)->exists()) {
+                    throw ValidationException::withMessages(['email' => 'Email cannot be changed during an active or suspended election.']);
+                }
                 if (User::query()->whereRaw('LOWER(email) = ?', [$newEmail])->where('id', '!=', $locked->id)->exists()) {
                     throw ValidationException::withMessages(['email' => 'This email is already registered to another user.']);
                 }
@@ -356,7 +366,10 @@ class MembersController extends Controller
                     'remember_token' => null,
                     'recognition_cookie_hash' => null,
                 ]);
-                $this->auditIdentityChange($locked, 'member.email_updated');
+                $this->auditIdentityChange($locked, 'member.email_updated', [
+                    'previous_email_hash' => hash('sha256', Str::lower($locked->email)),
+                    'new_email_hash' => hash('sha256', $newEmail),
+                ]);
             }
             $locked->forceFill($validated)->save();
         });
@@ -384,12 +397,30 @@ class MembersController extends Controller
 
     private function protectedElectionIds($elections): array
     {
+        return $elections->filter(function (Election $election): bool {
+            // A stale draft schedule does not itself mean voting has begun.
+            if ($election->suspended
+                || $election->published_at !== null
+                || $election->ballotEnvelopes()->exists()
+                || $election->participations()->exists()
+                || DB::table('result_snapshots')->where('election_id', $election->id)->exists()) {
+                return true;
+            }
+
+            return $election->lifecycle !== 'draft'
+                && $election->pollStatus() !== 'scheduled';
+        })->modelKeys();
+    }
+
+    private function emailLockedElectionIds($elections): array
+    {
+        // Email corrections do not change member IDs, register entries or historical ballots.
+        // Nevertheless, do not transfer account access while an election can be underway.
         return $elections->filter(fn (Election $election): bool =>
-            ! in_array($election->pollStatus(), ['draft', 'scheduled'], true)
-            || ($election->lifecycle !== 'draft' && ($election->opens_at === null || ! $election->opens_at->isFuture()))
-            || $election->published_at !== null
-            || $election->ballotEnvelopes()->exists()
-            || DB::table('result_snapshots')->where('election_id', $election->id)->exists()
+            $election->suspended
+            || $election->pollStatus() === 'open'
+            || ($election->lifecycle === 'open' && $election->pollStatus() !== 'closed'
+                && ($election->opens_at === null || ! $election->opens_at->isFuture()))
         )->modelKeys();
     }
 
@@ -414,13 +445,13 @@ class MembersController extends Controller
         }
     }
 
-    private function auditIdentityChange(User $user, string $action): void
+    private function auditIdentityChange(User $user, string $action, array $context = []): void
     {
         AuditEvent::query()->create([
             'id' => (string) Str::uuid(),
             'admin_id' => Auth::guard('admin')->id(),
             'action' => $action,
-            'context' => ['member_user_id' => $user->id],
+            'context' => ['member_user_id' => $user->id, ...$context],
             'created_at' => now(),
         ]);
     }
