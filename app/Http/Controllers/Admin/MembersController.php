@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Admin;
+use App\Models\AuditEvent;
 use App\Models\Election;
 use App\Models\ElectorEntry;
 use App\Models\User;
@@ -322,6 +323,47 @@ class MembersController extends Controller
         $user->forceFill($validated)->save();
 
         return back()->with('member_updated', true);
+    }
+
+    /**
+     * Members who have voted are kept; the register is locked once the poll opens.
+     */
+    public function destroy(User $user): RedirectResponse
+    {
+        $this->authorizeMemberManagement();
+        abort_unless($user->role === 'voter', 404);
+
+        $election = Election::query()->where('year', 2026)->first();
+        if ($election && $election->opens_at !== null && ! $election->opens_at->isFuture()) {
+            throw ValidationException::withMessages([
+                'member' => 'Members cannot be deleted after the poll opens.',
+            ]);
+        }
+
+        if ($user->participations()->where('status', 'submitted')->exists()) {
+            throw ValidationException::withMessages([
+                'member' => 'This member has submitted a ballot and cannot be deleted.',
+            ]);
+        }
+
+        DB::transaction(function () use ($user): void {
+            AuditEvent::query()
+                ->where('actor_id', $user->getKey())
+                ->get()
+                ->each(fn (AuditEvent $event) => $event->forceFill([
+                    'context' => [
+                        ...($event->context ?? []),
+                        'actorName' => $user->fullName(),
+                        'actorType' => 'User',
+                    ],
+                ])->save());
+
+            $user->participations()->delete();
+            $user->electorEntries()->delete();
+            $user->delete();
+        });
+
+        return back()->with('member_deleted', true);
     }
 
     private function authorizeMemberManagement(): void

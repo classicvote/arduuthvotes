@@ -78,7 +78,7 @@ class AdminOverviewTest extends TestCase
                 ->where('settingsAudit.associationName', 'ARD-UUTH')
                 ->where('settingsAudit.supportEmail', 'info@arduuthvotes.org')
                 ->where('settingsAudit.defaultRowsPerPage', 10)
-                ->where('settingsAudit.refreshIntervalSeconds', 30)
+                ->where('settingsAudit.refreshIntervalSeconds', 1)
                 ->where('settingsAudit.mfaRequired', true)
                 ->where('settingsAudit.auditLoggingConfigured', true)
                 ->has('auditEvents', 0));

@@ -12,6 +12,18 @@ class Admin extends Authenticatable
 
     protected $guarded = [];
 
+    /**
+     * Admin records are passed to pages as props, so credentials must never serialize.
+     *
+     * @var list<string>
+     */
+    protected $hidden = [
+        'password',
+        'remember_token',
+        'two_factor_secret',
+        'two_factor_recovery_codes',
+    ];
+
     protected function casts(): array
     {
         return [

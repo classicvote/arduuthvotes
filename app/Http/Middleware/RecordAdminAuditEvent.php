@@ -41,6 +41,7 @@ class RecordAdminAuditEvent
             'admin.members.import.confirm' => 'Member import completed',
             'admin.members.eligibility' => 'Voter eligibility updated',
             'admin.members.update' => 'Member details updated',
+            'admin.members.destroy' => 'Member deleted',
             'admin.candidates.store' => 'Candidate added',
             'admin.candidates.update' => 'Candidate updated',
             'admin.candidates.approve' => 'Candidate approved',

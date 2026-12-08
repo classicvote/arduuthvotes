@@ -2,6 +2,12 @@
 
 namespace App\Providers;
 
+use App\Models\Admin;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Inertia\ExceptionResponse;
 use Inertia\Inertia;
@@ -22,6 +28,13 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         config(['inertia.history.encrypt' => true]);
+
+        Gate::define('view-live-standings', fn (mixed $user): bool => $user instanceof Admin
+            && $user->isActive()
+            && $user->isSuperAdmin());
+
+        RateLimiter::for('live-standings', fn (Request $request): Limit => Limit::perMinute(240)
+            ->by('admin:'.(Auth::guard('admin')->id() ?? $request->ip())));
 
         Inertia::handleExceptionsUsing(function (ExceptionResponse $response): ?ExceptionResponse {
             if ($response->statusCode() !== 403) {

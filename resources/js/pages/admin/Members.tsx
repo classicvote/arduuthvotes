@@ -1,7 +1,7 @@
 import { Link, router, useForm, usePage } from '@inertiajs/react';
 import {
     Check, ChevronDown, ChevronLeft, ChevronRight, Download, LockKeyhole,
-    Pencil, Search, Upload, UserRound, UserRoundX, Users, Vote, X,
+    Pencil, Search, Trash2, Upload, UserRound, UserRoundX, Users, Vote, X,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import AdminLayout from '../../layouts/AdminLayout';
@@ -60,6 +60,7 @@ export default function Members({ members, metrics, filters, importPreview, impo
     const [selectedIds, setSelectedIds] = useState<number[]>([]);
     const [eligibilityMenuOpen, setEligibilityMenuOpen] = useState(false);
     const [editingMember, setEditingMember] = useState<Member | null>(null);
+    const [deletingMember, setDeletingMember] = useState<Member | null>(null);
     const [uploading, setUploading] = useState(false);
     const importDialog = useRef<HTMLDialogElement>(null);
     const { props } = usePage();
@@ -159,6 +160,7 @@ export default function Members({ members, metrics, filters, importPreview, impo
             {errors?.eligible && <p className="members-feedback error" role="alert">{errors.eligible}</p>}
             {errors?.user_ids && <p className="members-feedback error" role="alert">{errors.user_ids}</p>}
             {errors?.token && <p className="members-feedback error" role="alert">{errors.token}</p>}
+            {errors?.member && <p className="members-feedback error" role="alert">{errors.member}</p>}
 
             <div className="members-metrics">
                 <Metric icon={<Users />} label="Members enrolled" value={metrics.enrolled} />
@@ -234,7 +236,7 @@ export default function Members({ members, metrics, filters, importPreview, impo
                                 <th>Specialty</th>
                                 <th>Eligibility</th>
                                 <th>Voting status</th>
-                                <th>Actions</th>
+                                <th className="members-actions-heading">Actions</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -245,7 +247,7 @@ export default function Members({ members, metrics, filters, importPreview, impo
                                     <td>{member.specialty || '—'}</td>
                                     <td><StatusBadge kind={member.eligible ? 'eligible' : 'ineligible'} /></td>
                                     <td><StatusBadge kind={member.votingStatus} /></td>
-                                    <td><button className="members-edit-button" type="button" onClick={() => setEditingMember(member)}>Edit</button></td>
+                                    <td><MemberActions member={member} electionOpen={electionOpen} onEdit={() => setEditingMember(member)} onDelete={() => setDeletingMember(member)} /></td>
                                 </tr>
                             ))}
                         </tbody>
@@ -259,7 +261,7 @@ export default function Members({ members, metrics, filters, importPreview, impo
                             <div className="members-mobile-identity">
                                 <MemberCheckbox member={member} checked={selectedIds.includes(member.id)} onChange={() => toggleMember(member.id)} />
                                 <MemberIdentity member={member} />
-                                <button className="members-edit-button" type="button" onClick={() => setEditingMember(member)}>Edit</button>
+                                <MemberActions member={member} electionOpen={electionOpen} onEdit={() => setEditingMember(member)} onDelete={() => setDeletingMember(member)} compact />
                             </div>
                             <div className="members-mobile-details">
                                 <div><span>Eligibility</span><StatusBadge kind={member.eligible ? 'eligible' : 'ineligible'} /></div>
@@ -357,6 +359,9 @@ export default function Members({ members, metrics, filters, importPreview, impo
             {editingMember && (
                 <EditMemberDialog member={editingMember} onClose={() => setEditingMember(null)} />
             )}
+            {deletingMember && (
+                <DeleteMemberDialog member={deletingMember} onClose={() => setDeletingMember(null)} />
+            )}
             {errors?.file && <div className="sr-only" role="alert">{errors.file}</div>}
             <div className="sr-only" aria-live="polite">
                 {uploading ? 'Uploading member register.' : ''}
@@ -364,6 +369,88 @@ export default function Members({ members, metrics, filters, importPreview, impo
             </div>
         </AdminLayout>
     );
+}
+
+function memberDeleteBlockedReason(member: Member, electionOpen: boolean): string | null {
+    if (member.votingStatus === 'voted') {
+        return 'Members who have voted cannot be deleted.';
+    }
+
+    return electionOpen ? 'Members cannot be deleted after the poll opens.' : null;
+}
+
+function MemberActions({
+    member,
+    electionOpen,
+    onEdit,
+    onDelete,
+    compact = false,
+}: {
+    member: Member;
+    electionOpen: boolean;
+    onEdit: () => void;
+    onDelete: () => void;
+    compact?: boolean;
+}) {
+    const fullName = `Dr. ${member.firstName} ${member.lastName}`;
+    const deleteBlockedReason = memberDeleteBlockedReason(member, electionOpen);
+
+    return <div className={`members-row-actions ${compact ? 'compact' : ''}`} role="group" aria-label={`Actions for ${fullName}`}>
+        <button className="members-action-button edit" type="button" onClick={onEdit} title={`Edit ${fullName}`}>
+            <Pencil aria-hidden="true" />
+            <span className={compact ? 'sr-only' : ''}>Edit</span>
+        </button>
+        <button
+            className="members-action-button delete"
+            type="button"
+            onClick={onDelete}
+            disabled={deleteBlockedReason !== null}
+            title={deleteBlockedReason ?? `Delete ${fullName}`}
+        >
+            <Trash2 aria-hidden="true" />
+            <span className={compact ? 'sr-only' : ''}>Delete</span>
+        </button>
+    </div>;
+}
+
+function DeleteMemberDialog({ member, onClose }: { member: Member; onClose: () => void }) {
+    const dialog = useRef<HTMLDialogElement>(null);
+    const [processing, setProcessing] = useState(false);
+    const close = () => {
+        dialog.current?.close();
+        onClose();
+    };
+
+    useEffect(() => {
+        dialog.current?.showModal();
+    }, []);
+
+    const confirm = () => {
+        router.delete(appPath(`/admin/members/${member.id}`), {
+            preserveScroll: true,
+            onStart: () => setProcessing(true),
+            onFinish: () => setProcessing(false),
+            onSuccess: close,
+            onError: close,
+        });
+    };
+
+    return <dialog ref={dialog} className="members-import-dialog members-delete-dialog" aria-labelledby="delete-member-title" aria-describedby="delete-member-text" onCancel={(event) => {
+        event.preventDefault();
+        if (!processing) close();
+    }}>
+        <span className="members-delete-icon" aria-hidden="true"><Trash2 /></span>
+        <h2 id="delete-member-title">Delete member?</h2>
+        <p id="delete-member-text">
+            <strong>Dr. {member.firstName} {member.lastName}</strong> ({member.email}) will be removed from the member register and this election&apos;s voter list. This cannot be undone.
+        </p>
+        <div className="members-dialog-actions">
+            <button type="button" className="members-cancel-button" onClick={close} disabled={processing} autoFocus>Cancel</button>
+            <button type="button" className="members-delete-confirm" onClick={confirm} disabled={processing}>
+                {processing ? 'Deleting…' : 'Delete member'}
+            </button>
+        </div>
+    </dialog>;
 }
 
 function Metric({ icon, label, value }: { icon: React.ReactNode; label: string; value: number }) {
@@ -413,7 +500,7 @@ function EditMemberDialog({ member, onClose }: { member: Member; onClose: () => 
 
     const submit = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
-        form.patch(`/admin/members/${member.id}`, {
+        form.patch(appPath(`/admin/members/${member.id}`), {
             preserveScroll: true,
             onSuccess: () => {
                 dialog.current?.close();

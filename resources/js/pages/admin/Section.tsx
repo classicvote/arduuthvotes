@@ -1,13 +1,14 @@
 import {
     Activity, BriefcaseBusiness, Building2, CalendarDays, Check, ChevronLeft, ChevronRight, Clock3,
     Download, Eye, FileSpreadsheet, FileText, Hourglass, ImagePlus, Info, LockKeyhole, Mail, Pencil,
-    Plus, RefreshCw, Search, ShieldCheck, Trash2, Trophy, Upload, UserRound, Users, X,
+    Plus, RefreshCw, Search, ShieldCheck, Trash2, Trophy, Upload, UserRound, UserRoundCheck, UserRoundX, Users, X,
 } from 'lucide-react';
 import { Link, router, useForm, usePoll } from '@inertiajs/react';
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import AdminLayout from '../../layouts/AdminLayout';
 import CandidatePortrait from '../../components/election/CandidatePortrait';
 import { appPath } from '../../utils/appPath';
+import { optimizeImage } from '../../utils/optimizeImage';
 
 type ParticipationRow = {
     id: number;
@@ -79,6 +80,8 @@ type SettingsAuditData = {
     supportEmail: string;
     defaultRowsPerPage: number;
     refreshIntervalSeconds: number;
+    refreshIntervalOptions: number[];
+    canEditRefreshInterval: boolean;
     sessionLifetimeMinutes: number;
     mfaRequired: boolean;
     auditLoggingConfigured: boolean;
@@ -151,6 +154,7 @@ type ElectionResultsData = {
 type AdminAccessRecord = {
     id: number;
     name: string;
+    username?: string | null;
     email: string;
     role: string;
     status: string;
@@ -189,6 +193,7 @@ type Props = {
     resultsReady?: boolean;
     settingsAudit?: SettingsAuditData | null;
     auditEvents?: AuditEventData[];
+    refreshIntervalSeconds?: number;
 };
 
 type PositionRow = {
@@ -220,6 +225,7 @@ export default function Section({
     resultsReady,
     settingsAudit,
     auditEvents = [],
+    refreshIntervalSeconds,
 }: Props) {
     if (section === 'participation') {
         return (
@@ -230,6 +236,7 @@ export default function Section({
                 filters={filters}
                 election={election}
                 serverNow={serverNow}
+                refreshIntervalSeconds={refreshIntervalSeconds ?? 10}
             />
         );
     }
@@ -264,7 +271,15 @@ export default function Section({
     }
 
     if (section === 'settings-audit' && settingsAudit) {
-        return <SettingsAuditSection section={section} title={title} settings={settingsAudit} auditEvents={auditEvents} />;
+        return (
+            <SettingsAuditSection
+                section={section}
+                title={title}
+                settings={settingsAudit}
+                auditEvents={auditEvents}
+                isSuperAdmin={admin?.role === 'super_admin'}
+            />
+        );
     }
 
     if (section === 'candidates') {
@@ -956,6 +971,22 @@ function CandidateEditorModal({
         photo: null as File | null,
     });
     const [photoPreview, setPhotoPreview] = useState<string | null>(candidate?.photoUrl ?? null);
+    const [preparingPhoto, setPreparingPhoto] = useState(false);
+
+    const choosePhoto = async (file: File | null) => {
+        if (!file) {
+            form.setData('photo', null);
+
+            return;
+        }
+
+        setPreparingPhoto(true);
+        try {
+            form.setData('photo', await optimizeImage(file));
+        } finally {
+            setPreparingPhoto(false);
+        }
+    };
 
     useEffect(() => {
         if (!form.data.photo) {
@@ -1052,11 +1083,11 @@ function CandidateEditorModal({
                             {form.errors.position_id && <small role="alert">{form.errors.position_id}</small>}
                         </label>
                         <label className="candidate-form-field">
-                            <span>Profile photo <small>JPG, PNG or WebP · up to 2 MB</small></span>
+                            <span>Profile photo <small>JPG, PNG or WebP · large photos are resized automatically</small></span>
                             <input
                                 type="file"
                                 accept="image/jpeg,image/png,image/webp"
-                                onChange={(event) => form.setData('photo', event.currentTarget.files?.[0] ?? null)}
+                                onChange={(event) => void choosePhoto(event.currentTarget.files?.[0] ?? null)}
                             />
                             {form.errors.photo && <small role="alert">{form.errors.photo}</small>}
                         </label>
@@ -1065,11 +1096,11 @@ function CandidateEditorModal({
                         {photoPreview
                             ? <CandidatePortrait name={form.data.name || 'Candidate'} photoUrl={photoPreview} className="candidate-editor-portrait" />
                             : <span className="candidate-photo-placeholder"><ImagePlus aria-hidden="true" /></span>}
-                        <span>{form.data.photo?.name ?? (candidate?.photoUrl ? 'Current profile photo' : 'Photo preview')}</span>
+                        <span>{preparingPhoto ? 'Preparing photo…' : form.data.photo?.name ?? (candidate?.photoUrl ? 'Current profile photo' : 'Photo preview')}</span>
                     </div>
                     <div className="candidate-modal-actions">
                         <button className="candidate-modal-cancel" type="button" onClick={onClose} disabled={form.processing}>Cancel</button>
-                        <button className="candidate-modal-submit" type="submit" disabled={form.processing || positions.length === 0}>
+                        <button className="candidate-modal-submit" type="submit" disabled={form.processing || preparingPhoto || positions.length === 0}>
                             {form.processing ? 'Saving…' : candidate ? 'Save changes' : 'Add candidate'}
                         </button>
                     </div>
@@ -1605,6 +1636,8 @@ function AdminAccessSection({
     const [permissionRole, setPermissionRole] = useState<AdminRole>('support_admin');
     const [addAdminOpen, setAddAdminOpen] = useState(false);
     const [creationNotice, setCreationNotice] = useState('');
+    const [editingAdministrator, setEditingAdministrator] = useState<AdminAccessRecord | null>(null);
+    const [pendingAction, setPendingAction] = useState<{ administrator: AdminAccessRecord; action: AdminAccountAction } | null>(null);
     const addAdminForm = useForm({
         first_name: '',
         last_name: '',
@@ -1737,7 +1770,7 @@ function AdminAccessSection({
                                                 <th scope="col">Role</th>
                                                 <th scope="col">2-step sign-in</th>
                                                 <th scope="col">Status</th>
-                                                <th scope="col"><span className="sr-only">Actions</span></th>
+                                                <th scope="col" className="admin-access-actions-heading">Actions</th>
                                             </tr>
                                         </thead>
                                         <tbody>
@@ -1750,15 +1783,11 @@ function AdminAccessSection({
                                                     <td><AdminAccessStatus enabled={Boolean(administrator.two_factor_confirmed_at)} /></td>
                                                     <td><AdminAccessStatus enabled={administrator.status === 'active'} label={administrator.status === 'active' ? 'Active' : administrator.status === 'invited' ? 'Invited' : 'Inactive'} /></td>
                                                     <td>
-                                                        <button
-                                                            className="admin-access-row-action"
-                                                            type="button"
-                                                            disabled
-                                                            aria-describedby="admin-access-capabilities-note"
-                                                            title="Account management is not available in this build."
-                                                        >
-                                                            {administrator.status === 'invited' ? 'Resend' : 'Manage'}
-                                                        </button>
+                                                        <AdminAccountActions
+                                                            administrator={administrator}
+                                                            onEdit={() => setEditingAdministrator(administrator)}
+                                                            onAction={(action) => setPendingAction({ administrator, action })}
+                                                        />
                                                     </td>
                                                 </tr>
                                             ))}
@@ -1785,15 +1814,12 @@ function AdminAccessSection({
                                                         label={administrator.status === 'active' ? 'Active' : administrator.status === 'invited' ? 'Invited' : 'Inactive'}
                                                     />
                                                 </div>
-                                                <button
-                                                    className="admin-access-row-action"
-                                                    type="button"
-                                                    disabled
-                                                    aria-describedby="admin-access-capabilities-note"
-                                                    title="Account management is not available in this build."
-                                                >
-                                                    {administrator.status === 'invited' ? 'Resend invitation' : 'Manage account'}
-                                                </button>
+                                                <AdminAccountActions
+                                                    administrator={administrator}
+                                                    onEdit={() => setEditingAdministrator(administrator)}
+                                                    onAction={(action) => setPendingAction({ administrator, action })}
+                                                    showLabels
+                                                />
                                             </div>
                                         </article>
                                     ))}
@@ -1886,7 +1912,7 @@ function AdminAccessSection({
                 </div>
 
                 <p className="admin-access-capabilities-note" id="admin-access-capabilities-note">
-                    Only super admins can add administrators. Audit history records actions by regular administrators, not super admins.
+                    Only super admins can add, edit, unapprove or delete administrators. Audit history records actions by regular administrators, not super admins.
                 </p>
             </div>
             {addAdminOpen && (
@@ -2002,7 +2028,234 @@ function AdminAccessSection({
                     </section>
                 </div>
             )}
+            {editingAdministrator && (
+                <AdminEditModal
+                    administrator={editingAdministrator}
+                    onClose={() => setEditingAdministrator(null)}
+                    onSaved={(message) => {
+                        setEditingAdministrator(null);
+                        setCreationNotice(message);
+                    }}
+                />
+            )}
+            {pendingAction && (
+                <AdminAccountConfirmModal
+                    administrator={pendingAction.administrator}
+                    action={pendingAction.action}
+                    onClose={() => setPendingAction(null)}
+                    onDone={(message) => {
+                        setPendingAction(null);
+                        setCreationNotice(message);
+                    }}
+                />
+            )}
         </AdminLayout>
+    );
+}
+
+type AdminAccountAction = 'deactivate' | 'reactivate' | 'delete';
+
+function AdminAccountActions({
+    administrator,
+    onEdit,
+    onAction,
+    showLabels = false,
+}: {
+    administrator: AdminAccessRecord;
+    onEdit: () => void;
+    onAction: (action: AdminAccountAction) => void;
+    showLabels?: boolean;
+}) {
+    const isActive = administrator.status === 'active';
+
+    return (
+        <div className={`admin-account-actions ${showLabels ? 'with-labels' : ''}`} role="group" aria-label={`Manage ${administrator.name}`}>
+            <button type="button" className="admin-account-action is-edit" onClick={onEdit} title="Edit administrator">
+                <Pencil aria-hidden="true" />
+                <span className={showLabels ? '' : 'sr-only'}>Edit</span>
+            </button>
+            <button
+                type="button"
+                className={`admin-account-action ${isActive ? 'is-suspend' : 'is-restore'}`}
+                onClick={() => onAction(isActive ? 'deactivate' : 'reactivate')}
+                title={isActive ? 'Remove access (unapprove)' : 'Restore access'}
+            >
+                {isActive ? <UserRoundX aria-hidden="true" /> : <UserRoundCheck aria-hidden="true" />}
+                <span className={showLabels ? '' : 'sr-only'}>{isActive ? 'Unapprove' : 'Approve'}</span>
+            </button>
+            <button type="button" className="admin-account-action is-delete" onClick={() => onAction('delete')} title="Delete administrator">
+                <Trash2 aria-hidden="true" />
+                <span className={showLabels ? '' : 'sr-only'}>Delete</span>
+            </button>
+        </div>
+    );
+}
+
+function AdminEditModal({
+    administrator,
+    onClose,
+    onSaved,
+}: {
+    administrator: AdminAccessRecord;
+    onClose: () => void;
+    onSaved: (message: string) => void;
+}) {
+    const form = useForm({
+        name: administrator.name,
+        username: administrator.username ?? '',
+        email: administrator.email,
+        role: isAdminRole(administrator.role) ? administrator.role : 'election_admin',
+    });
+
+    const submit = (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        form.patch(appPath(`/admin/admin-access/${administrator.id}`), {
+            preserveScroll: true,
+            onSuccess: () => onSaved(`${form.data.name} was updated.`),
+        });
+    };
+
+    return (
+        <div
+            className="candidate-modal-backdrop"
+            role="presentation"
+            onMouseDown={(event) => {
+                if (event.target === event.currentTarget && !form.processing) {
+                    onClose();
+                }
+            }}
+        >
+            <section className="candidate-modal admin-add-modal" role="dialog" aria-modal="true" aria-labelledby="admin-edit-title">
+                <div className="candidate-modal-heading">
+                    <div>
+                        <h2 id="admin-edit-title">Edit administrator</h2>
+                        <p>Update account details and role.</p>
+                    </div>
+                    <button type="button" className="candidate-modal-close" onClick={onClose} aria-label="Close dialog" disabled={form.processing}>
+                        <X aria-hidden="true" />
+                    </button>
+                </div>
+                <form className="candidate-editor-form" onSubmit={submit}>
+                    <div className="candidate-editor-fields">
+                        <label className="candidate-form-field">
+                            <span>Full name</span>
+                            <input type="text" value={form.data.name} onChange={(event) => form.setData('name', event.currentTarget.value)} maxLength={200} autoFocus required />
+                            {form.errors.name && <small role="alert">{form.errors.name}</small>}
+                        </label>
+                        <label className="candidate-form-field">
+                            <span>Username</span>
+                            <input type="text" value={form.data.username} onChange={(event) => form.setData('username', event.currentTarget.value)} maxLength={64} autoComplete="off" required />
+                            {form.errors.username && <small role="alert">{form.errors.username}</small>}
+                        </label>
+                        <label className="candidate-form-field">
+                            <span>Email address</span>
+                            <input type="email" value={form.data.email} onChange={(event) => form.setData('email', event.currentTarget.value)} maxLength={255} autoComplete="off" required />
+                            {form.errors.email && <small role="alert">{form.errors.email}</small>}
+                        </label>
+                        <label className="candidate-form-field">
+                            <span>Role</span>
+                            <select
+                                value={form.data.role}
+                                onChange={(event) => {
+                                    if (isAdminRole(event.currentTarget.value)) {
+                                        form.setData('role', event.currentTarget.value);
+                                    }
+                                }}
+                            >
+                                {adminRoles.map((role) => <option key={role.value} value={role.value}>{role.label}</option>)}
+                            </select>
+                            {form.errors.role && <small role="alert">{form.errors.role}</small>}
+                        </label>
+                    </div>
+                    <div className="candidate-modal-actions">
+                        <button className="candidate-modal-cancel" type="button" onClick={onClose} disabled={form.processing}>Cancel</button>
+                        <button className="candidate-modal-submit" type="submit" disabled={form.processing}>
+                            <Check aria-hidden="true" />
+                            {form.processing ? 'Saving…' : 'Save changes'}
+                        </button>
+                    </div>
+                </form>
+            </section>
+        </div>
+    );
+}
+
+function AdminAccountConfirmModal({
+    administrator,
+    action,
+    onClose,
+    onDone,
+}: {
+    administrator: AdminAccessRecord;
+    action: AdminAccountAction;
+    onClose: () => void;
+    onDone: (message: string) => void;
+}) {
+    const [processing, setProcessing] = useState(false);
+    const copy = {
+        deactivate: {
+            title: 'Unapprove administrator?',
+            text: `${administrator.name} will be signed out immediately and cannot sign in until access is approved again.`,
+            confirm: 'Unapprove access',
+            done: `${administrator.name} can no longer sign in.`,
+        },
+        reactivate: {
+            title: 'Approve administrator?',
+            text: `${administrator.name} will be able to sign in again with two-step verification.`,
+            confirm: 'Approve access',
+            done: `${administrator.name} can sign in again.`,
+        },
+        delete: {
+            title: 'Delete administrator?',
+            text: `This permanently removes ${administrator.name}'s account. Their past audit entries keep their name.`,
+            confirm: 'Delete administrator',
+            done: `${administrator.name} was deleted.`,
+        },
+    }[action];
+
+    const confirm = () => {
+        const options = {
+            preserveScroll: true,
+            onStart: () => setProcessing(true),
+            onFinish: () => setProcessing(false),
+            onSuccess: () => onDone(copy.done),
+        };
+
+        if (action === 'delete') {
+            router.delete(appPath(`/admin/admin-access/${administrator.id}`), options);
+
+            return;
+        }
+
+        router.patch(appPath(`/admin/admin-access/${administrator.id}/status`), {
+            status: action === 'reactivate' ? 'active' : 'inactive',
+        }, options);
+    };
+
+    return (
+        <div
+            className="candidate-modal-backdrop"
+            role="presentation"
+            onMouseDown={(event) => {
+                if (event.target === event.currentTarget && !processing) {
+                    onClose();
+                }
+            }}
+        >
+            <section className="candidate-modal admin-confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="admin-confirm-title" aria-describedby="admin-confirm-text">
+                <span className={`admin-confirm-icon is-${action}`} aria-hidden="true">
+                    {action === 'delete' ? <Trash2 /> : action === 'deactivate' ? <UserRoundX /> : <UserRoundCheck />}
+                </span>
+                <h2 id="admin-confirm-title">{copy.title}</h2>
+                <p id="admin-confirm-text">{copy.text}</p>
+                <div className="candidate-modal-actions">
+                    <button className="candidate-modal-cancel" type="button" onClick={onClose} disabled={processing} autoFocus>Cancel</button>
+                    <button className={`admin-confirm-submit is-${action}`} type="button" onClick={confirm} disabled={processing}>
+                        {processing ? 'Working…' : copy.confirm}
+                    </button>
+                </div>
+            </section>
+        </div>
     );
 }
 
@@ -2420,12 +2673,37 @@ function SettingsAuditSection({
     title,
     settings,
     auditEvents,
+    isSuperAdmin,
 }: {
     section: string;
     title: string;
     settings: SettingsAuditData;
     auditEvents: AuditEventData[];
+    isSuperAdmin: boolean;
 }) {
+    const refreshForm = useForm({ refresh_interval_seconds: settings.refreshIntervalSeconds });
+    const [refreshSaved, setRefreshSaved] = useState(false);
+    const isRefreshIntervalDirty = refreshForm.data.refresh_interval_seconds !== settings.refreshIntervalSeconds;
+
+    usePoll(
+        Math.max(1, settings.refreshIntervalSeconds) * 1000,
+        { only: ['auditEvents'] },
+        { autoStart: isSuperAdmin },
+    );
+
+    useEffect(() => {
+        refreshForm.setDefaults({ refresh_interval_seconds: settings.refreshIntervalSeconds });
+        refreshForm.setData('refresh_interval_seconds', settings.refreshIntervalSeconds);
+    }, [settings.refreshIntervalSeconds]);
+
+    const saveRefreshInterval = () => {
+        setRefreshSaved(false);
+        refreshForm.patch(appPath('/admin/settings-audit/refresh-interval'), {
+            preserveScroll: true,
+            onSuccess: () => setRefreshSaved(true),
+        });
+    };
+
     const formatAuditTimestamp = (timestamp: string) => {
         const date = new Date(timestamp);
         return Number.isNaN(date.getTime())
@@ -2449,11 +2727,12 @@ function SettingsAuditSection({
                     <button
                         className="settings-audit-save"
                         type="button"
-                        disabled
-                        title="Preference editing is not configured."
+                        disabled={!settings.canEditRefreshInterval || !isRefreshIntervalDirty || refreshForm.processing}
+                        onClick={saveRefreshInterval}
+                        title={settings.canEditRefreshInterval ? 'Save the participation refresh interval.' : 'Only a super admin can change preferences.'}
                     >
                         <Check aria-hidden="true" />
-                        Save changes
+                        {refreshForm.processing ? 'Saving…' : 'Save changes'}
                     </button>
                 </div>
 
@@ -2461,7 +2740,7 @@ function SettingsAuditSection({
                     <section className="admin-card settings-audit-preferences" aria-labelledby="settings-preferences-title">
                         <div className="settings-audit-card-heading">
                             <h3 id="settings-preferences-title">General preferences</h3>
-                            <span>Current defaults · read only</span>
+                            <span>{settings.canEditRefreshInterval ? 'Refresh interval editable by super admin' : 'Current defaults · read only'}</span>
                         </div>
                         <div className="settings-audit-fields">
                             <label className="settings-audit-field">
@@ -2480,9 +2759,20 @@ function SettingsAuditSection({
                             </label>
                             <label className="settings-audit-field">
                                 <span>Participation refresh interval</span>
-                                <select value={settings.refreshIntervalSeconds} disabled>
-                                    <option value={settings.refreshIntervalSeconds}>{settings.refreshIntervalSeconds} seconds</option>
+                                <select
+                                    value={refreshForm.data.refresh_interval_seconds}
+                                    disabled={!settings.canEditRefreshInterval || refreshForm.processing}
+                                    onChange={(event) => {
+                                        setRefreshSaved(false);
+                                        refreshForm.setData('refresh_interval_seconds', Number(event.currentTarget.value));
+                                    }}
+                                >
+                                    {settings.refreshIntervalOptions.map((seconds) => (
+                                        <option key={seconds} value={seconds}>{seconds} {seconds === 1 ? 'second' : 'seconds'}</option>
+                                    ))}
                                 </select>
+                                {refreshForm.errors.refresh_interval_seconds && <small className="settings-audit-field-error" role="alert">{refreshForm.errors.refresh_interval_seconds}</small>}
+                                {refreshSaved && !isRefreshIntervalDirty && <small className="settings-audit-field-success" role="status">Saved. Live views use the new interval on their next refresh.</small>}
                             </label>
                         </div>
                     </section>
@@ -2518,7 +2808,15 @@ function SettingsAuditSection({
 
                 <section className="admin-card settings-audit-log" aria-labelledby="settings-audit-log-title">
                     <div className="settings-audit-log-heading">
-                        <h3 id="settings-audit-log-title">Audit log</h3>
+                        <h3 id="settings-audit-log-title">
+                            Audit log
+                            {isSuperAdmin && (
+                                <span className="settings-audit-live" role="status">
+                                    <i aria-hidden="true" />
+                                    Live · every {settings.refreshIntervalSeconds}s
+                                </span>
+                            )}
+                        </h3>
                         <button className="settings-audit-export" type="button" disabled>
                             <Download aria-hidden="true" />
                             Export log
@@ -2590,11 +2888,11 @@ function SettingsAuditSection({
                     )}
                     <div className="settings-audit-footer">
                         <span>Showing {auditEvents.length} {auditEvents.length === 1 ? 'event' : 'events'}</span>
-                        <span>User and regular administrator activity is included; super-admin activity is excluded.</span>
+                        <span>User and system administrator activity is included</span>
                     </div>
                     <div className="settings-audit-note" role="note">
                         <LockKeyhole aria-hidden="true" />
-                        <span>Settings shown here are read-only application defaults. Super-admin actions are excluded from this audit log.</span>
+                        <span>Settings shown here are read-only application defaults.</span>
                     </div>
                 </section>
             </div>
@@ -2664,6 +2962,7 @@ function ParticipationSection({
     filters,
     election,
     serverNow,
+    refreshIntervalSeconds,
 }: {
     section: string;
     participants: PaginatedParticipation | null;
@@ -2671,8 +2970,9 @@ function ParticipationSection({
     filters?: ParticipationFilters;
     election?: ElectionInfo;
     serverNow?: string;
+    refreshIntervalSeconds: number;
 }) {
-    usePoll(10_000, { only: ['participants', 'metrics', 'election', 'serverNow'] }, { keepAlive: true });
+    usePoll(Math.max(1, refreshIntervalSeconds) * 1000, { only: ['participants', 'metrics', 'election', 'serverNow', 'refreshIntervalSeconds'] }, { keepAlive: true });
 
     const [search, setSearch] = useState(filters?.q ?? '');
     const [clockNow, setClockNow] = useState(() => {
@@ -2765,7 +3065,7 @@ function ParticipationSection({
                     </span>
                     <span className="participation-updated">
                         <Activity aria-hidden="true" />
-                        Updated {formatTime(serverNow, timezone)} {timezone === 'Africa/Lagos' ? 'WAT' : timezone} · register refreshes every 10 sec
+                        Updated {formatTime(serverNow, timezone)} {timezone === 'Africa/Lagos' ? 'WAT' : timezone} · register refreshes every {refreshIntervalSeconds} sec
                     </span>
                 </div>
             </div>

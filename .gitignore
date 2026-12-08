@@ -1,4 +1,5 @@
 *.log
+*.sql
 .DS_Store
 .env
 .env.backup
@@ -25,11 +26,3 @@ _ide_helper.php
 Homestead.json
 Homestead.yaml
 Thumbs.db
-
-# Local databases and runtime data
-/database/*.sqlite*
-/storage/inertia-devtools/*
-!/storage/inertia-devtools/.gitignore
-/storage/app/public/*
-!/storage/app/public/.gitignore
-/.claude/

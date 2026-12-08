@@ -91,6 +91,39 @@ class AdminCandidatesTest extends TestCase
         Storage::disk('public')->assertExists($candidate->photo_path);
     }
 
+    public function test_typical_portrait_photos_over_two_megabytes_are_accepted(): void
+    {
+        Storage::fake('public');
+        $election = $this->createElection();
+        $position = $this->createPosition($election, 'President', 1);
+        $photo = UploadedFile::fake()->image('portrait.png', 1254, 1254)->size(2300);
+
+        $this->authenticateElectionAdmin()
+            ->post('/admin/candidates', [
+                'name' => 'Large Photo',
+                'position_id' => $position->getKey(),
+                'photo' => $photo,
+            ])
+            ->assertSessionHasNoErrors();
+
+        Storage::disk('public')->assertExists(Candidate::query()->where('name', 'Large Photo')->value('photo_path'));
+    }
+
+    public function test_photos_over_five_megabytes_are_rejected(): void
+    {
+        Storage::fake('public');
+        $election = $this->createElection();
+        $position = $this->createPosition($election, 'President', 1);
+
+        $this->authenticateElectionAdmin()
+            ->post('/admin/candidates', [
+                'name' => 'Huge Photo',
+                'position_id' => $position->getKey(),
+                'photo' => UploadedFile::fake()->image('huge.png')->size(5200),
+            ])
+            ->assertSessionHasErrors('photo');
+    }
+
     public function test_candidate_photos_are_included_in_the_register_and_ballot_preview_with_app_base_path(): void
     {
         Storage::fake('public');
