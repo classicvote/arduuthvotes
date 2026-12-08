@@ -20,7 +20,22 @@ class Election extends Model
             'closes_at' => 'immutable_datetime',
             'suspended' => 'boolean',
             'show_countdown' => 'boolean',
+            'participation_refresh_seconds' => 'integer',
         ];
+    }
+
+    public function refreshIntervalSeconds(): int
+    {
+        $interval = (int) ($this->participation_refresh_seconds ?? 0);
+
+        return in_array($interval, config('election.refresh_interval_options'), true)
+            ? $interval
+            : (int) config('election.default_refresh_interval_seconds');
+    }
+
+    public function resultsArePublished(): bool
+    {
+        return $this->closes_at !== null && ! $this->closes_at->isFuture();
     }
 
     public function pollStatus(): string

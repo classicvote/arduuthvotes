@@ -10,15 +10,26 @@ use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class DashboardController extends Controller
 {
-    public function overview()
+    public function overview(): Response
     {
         $election = Election::query()->where('year', 2026)->first();
+        $admin = Auth::guard('admin')->user();
+
+        if (Gate::forUser($admin)->allows('view-live-standings')) {
+            return Inertia::render('admin/SuperAdminOverview', [
+                'admin' => $admin,
+                'electionHeading' => $election ? 'Election '.$election->year : null,
+                'refreshIntervalSeconds' => $election?->refreshIntervalSeconds() ?? (int) config('election.default_refresh_interval_seconds'),
+            ]);
+        }
+
         $eligibleVoters = User::query()->where('role', 'voter');
         if ($election) {
             $eligibleVoters->whereHas('electorEntries', fn (Builder $query) => $query
@@ -87,7 +98,7 @@ class DashboardController extends Controller
                 ])->get(['id', 'name', 'display_order'])
                 : [],
             'admins' => $this->canManageAdmins()
-                ? Admin::query()->where('role', '!=', 'super_admin')->orderBy('name')->get(['id', 'name', 'email', 'role', 'status', 'two_factor_confirmed_at'])
+                ? Admin::query()->where('role', '!=', 'super_admin')->orderBy('name')->get(['id', 'name', 'username', 'email', 'role', 'status', 'two_factor_confirmed_at'])
                 : [],
         ];
         $auditEvents = $section === 'settings-audit'
@@ -100,7 +111,11 @@ class DashboardController extends Controller
                     $query->whereHas('admin', fn (Builder $adminQuery) => $adminQuery
                         ->where('role', '!=', 'super_admin'))
                         ->orWhereHas('actor', fn (Builder $userQuery) => $userQuery
-                            ->where('role', 'voter'));
+                            ->where('role', 'voter'))
+                        ->orWhere(fn (Builder $removedActorQuery) => $removedActorQuery
+                            ->whereNull('admin_id')
+                            ->whereNull('actor_id')
+                            ->whereNotNull('context->actorName'));
                 })
                 ->orderByDesc('created_at')
                 ->limit(50)
@@ -108,8 +123,8 @@ class DashboardController extends Controller
                 ->map(fn (AuditEvent $event): array => [
                     'id' => $event->getKey(),
                     'timestamp' => $event->created_at?->toIso8601String(),
-                    'actor' => $event->admin?->name ?? $event->actor?->fullName() ?? 'Former user',
-                    'actorType' => $event->admin ? 'Admin' : 'User',
+                    'actor' => $event->admin?->name ?? $event->actor?->fullName() ?? $event->context['actorName'] ?? 'Former user',
+                    'actorType' => $event->admin || ($event->actor === null && ($event->context['actorType'] ?? null) === 'Admin') ? 'Admin' : 'User',
                     'action' => $event->action,
                     'record' => $event->context['record'] ?? 'Admin portal',
                     'outcome' => $event->context['outcome'] ?? 'Success',
@@ -142,7 +157,9 @@ class DashboardController extends Controller
                 'associationName' => 'ARD-UUTH',
                 'supportEmail' => 'info@arduuthvotes.org',
                 'defaultRowsPerPage' => 10,
-                'refreshIntervalSeconds' => 30,
+                'refreshIntervalSeconds' => $election?->refreshIntervalSeconds() ?? (int) config('election.default_refresh_interval_seconds'),
+                'refreshIntervalOptions' => config('election.refresh_interval_options'),
+                'canEditRefreshInterval' => $this->canManageAdmins() && $election !== null,
                 'sessionLifetimeMinutes' => (int) config('session.lifetime'),
                 'mfaRequired' => true,
                 'auditLoggingConfigured' => true,
@@ -239,6 +256,7 @@ class DashboardController extends Controller
                 'suspended' => (bool) $election->suspended,
             ] : null,
             'serverNow' => now()->toIso8601String(),
+            'refreshIntervalSeconds' => $election?->refreshIntervalSeconds() ?? (int) config('election.default_refresh_interval_seconds'),
         ]);
     }
 

@@ -215,7 +215,7 @@ class CandidatesController extends Controller
                 'uuid',
                 Rule::exists('positions', 'id')->where('election_id', $election->getKey()),
             ],
-            'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+            'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
         ]);
     }
 
@@ -233,7 +233,7 @@ class CandidatesController extends Controller
                 'uuid',
                 Rule::exists('positions', 'id')->where('election_id', $election->getKey()),
             ],
-            'photo' => ['sometimes', 'nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+            'photo' => ['sometimes', 'nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
         ]);
 
         if ($validated === []) {

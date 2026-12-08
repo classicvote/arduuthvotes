@@ -7,7 +7,7 @@ import {
 import { useState, type PropsWithChildren } from 'react';
 import { appPath } from '../utils/appPath';
 
-type AdminLayoutProps = PropsWithChildren<{ section: string }>;
+type AdminLayoutProps = PropsWithChildren<{ section: string; electionHeading?: string }>;
 
 const navigation = [
     { label: 'Overview', href: appPath('/admin/overview'), section: 'overview', icon: ChartNoAxesCombined },
@@ -22,12 +22,13 @@ const navigation = [
     { label: 'Settings & audit', href: appPath('/admin/settings-audit'), section: 'settings-audit', icon: Settings },
 ];
 
-export default function AdminLayout({ children, section }: AdminLayoutProps) {
+export default function AdminLayout({ children, section, electionHeading = 'Election 2026' }: AdminLayoutProps) {
     const [drawerOpen, setDrawerOpen] = useState(false);
     const { props } = usePage();
     const admin = (props.admin as { name?: string; role?: string } | undefined);
-    const initials = admin?.name?.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase() || 'EA';
-    const roleLabel = admin?.role === 'super_admin' ? 'Super admin' : 'Admin';
+    const isSuperAdmin = admin?.role === 'super_admin';
+    const initials = isSuperAdmin ? 'SA' : admin?.name?.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase() || 'EA';
+    const roleLabel = isSuperAdmin ? 'Super Admin' : 'Admin';
     const visibleNavigation = navigation.filter((item) => item.section !== 'election-settings' || admin?.role === 'super_admin');
 
     const links = (
@@ -81,27 +82,31 @@ export default function AdminLayout({ children, section }: AdminLayoutProps) {
                 <header className="admin-mobile-header">
                     <button type="button" aria-label="Open navigation" onClick={() => setDrawerOpen(true)}><Menu /></button>
                     <img src={`${import.meta.env.BASE_URL}../images/admin-logo.png`} alt="ARD-UUTH" />
-                    <span>ARD-UUTH<br /><small>{roleLabel} · Administration</small></span>
+                    <span>ARD-UUTH<br /><small>{isSuperAdmin ? 'Administration' : `${roleLabel} · Administration`}</small></span>
                     <button type="button" aria-label="Notifications"><Bell /></button>
                     <span className="admin-avatar" title={roleLabel}>{initials}</span>
                 </header>
                 <header className="admin-desktop-header">
                     <nav className="admin-breadcrumb" aria-label="Breadcrumb">Administration</nav>
-                    <h1 className="admin-election-title">Election 2026</h1>
+                    <h1 className="admin-election-title">{electionHeading}</h1>
                     <div className="admin-header-actions">
                         <button type="button" aria-label="Notifications"><Bell /></button>
                         <span className="admin-header-divider" />
                         <div className="admin-header-admin">
                             <span className="admin-avatar">{initials}</span>
-                            <span className="admin-header-identity">
-                                <span>{admin?.name || 'Election admin'}</span>
-                                <small>{roleLabel}</small>
-                            </span>
+                            {isSuperAdmin ? (
+                                <span className="admin-header-identity is-role-only">{roleLabel}</span>
+                            ) : (
+                                <span className="admin-header-identity">
+                                    <span>{admin?.name || 'Election admin'}</span>
+                                    <small>{roleLabel}</small>
+                                </span>
+                            )}
                         </div>
                     </div>
                 </header>
                 <main className="admin-main">{children}</main>
-                <footer className="admin-copyright">© 2026 ARD-UUTH. All rights reserved.</footer>
+                <footer className="admin-copyright">© {new Date().getFullYear()} ARD-UUTH. All rights reserved.</footer>
             </div>
         </div>
     );

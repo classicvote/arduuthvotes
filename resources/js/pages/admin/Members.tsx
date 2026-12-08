@@ -1,7 +1,7 @@
 import { Link, router, useForm, usePage } from '@inertiajs/react';
 import {
     Check, ChevronDown, ChevronLeft, ChevronRight, Download, LockKeyhole,
-    Pencil, Search, Upload, UserRound, UserRoundX, Users, Vote, X,
+    Pencil, Search, Trash2, Upload, UserRound, UserRoundX, Users, Vote, X,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import AdminLayout from '../../layouts/AdminLayout';
@@ -198,6 +198,7 @@ export default function Members({ members, metrics, filters, importPreview, impo
             {errors?.eligible && <p className="members-feedback error" role="alert">{errors.eligible}</p>}
             {errors?.user_ids && <p className="members-feedback error" role="alert">{errors.user_ids}</p>}
             {errors?.token && <p className="members-feedback error" role="alert">{errors.token}</p>}
+            {errors?.member && <p className="members-feedback error" role="alert">{errors.member}</p>}
 
             <div className="members-metrics">
                 <Metric icon={<Users />} label="Members enrolled" value={metrics.enrolled} />
@@ -273,7 +274,7 @@ export default function Members({ members, metrics, filters, importPreview, impo
                                 <th>Specialty</th>
                                 <th>Eligibility</th>
                                 <th>Voting status</th>
-                                <th>Actions</th>
+                                <th className="members-actions-heading">Actions</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -284,8 +285,7 @@ export default function Members({ members, metrics, filters, importPreview, impo
                                     <td>{member.specialty || '—'}</td>
                                     <td><StatusBadge kind={member.eligible ? 'eligible' : 'ineligible'} /></td>
                                     <td><StatusBadge kind={member.votingStatus} /></td>
-                                    <td><button className="members-edit-button" type="button" onClick={() => setEditingMember(member)}>Edit</button>
-                                {canManageIdentity && <button className="members-edit-button" type="button" disabled={deletingId !== null} title={member.canDelete ? 'Permanently delete member' : (member.deleteBlockReason || 'Protected election record')} onClick={() => deleteMember(member)}>{deletingId === member.id ? 'Deleting...' : 'Delete'}</button>}</td>
+                                    <td><MemberActions member={member} canDelete={canManageIdentity} busy={deletingId !== null} deleting={deletingId === member.id} onEdit={() => setEditingMember(member)} onDelete={() => deleteMember(member)} /></td>
                                 </tr>
                             ))}
                         </tbody>
@@ -299,8 +299,7 @@ export default function Members({ members, metrics, filters, importPreview, impo
                             <div className="members-mobile-identity">
                                 <MemberCheckbox member={member} checked={selectedIds.includes(member.id)} onChange={() => toggleMember(member.id)} />
                                 <MemberIdentity member={member} />
-                                <button className="members-edit-button" type="button" onClick={() => setEditingMember(member)}>Edit</button>
-                                {canManageIdentity && <button className="members-edit-button" type="button" disabled={deletingId !== null} title={member.canDelete ? 'Permanently delete member' : (member.deleteBlockReason || 'Protected election record')} onClick={() => deleteMember(member)}>{deletingId === member.id ? 'Deleting...' : 'Delete'}</button>}
+                                <MemberActions member={member} canDelete={canManageIdentity} busy={deletingId !== null} deleting={deletingId === member.id} onEdit={() => setEditingMember(member)} onDelete={() => deleteMember(member)} compact />
                             </div>
                             <div className="members-mobile-details">
                                 <div><span>Eligibility</span><StatusBadge kind={member.eligible ? 'eligible' : 'ineligible'} /></div>
@@ -419,6 +418,46 @@ export default function Members({ members, metrics, filters, importPreview, impo
             </div>
         </AdminLayout>
     );
+}
+
+function MemberActions({
+    member,
+    canDelete,
+    busy,
+    deleting,
+    onEdit,
+    onDelete,
+    compact = false,
+}: {
+    member: Member;
+    canDelete: boolean;
+    busy: boolean;
+    deleting: boolean;
+    onEdit: () => void;
+    onDelete: () => void;
+    compact?: boolean;
+}) {
+    const fullName = `Dr. ${member.firstName} ${member.lastName}`;
+    const deleteLabel = deleting ? 'Deleting…' : 'Delete';
+
+    return <div className={`members-row-actions ${compact ? 'compact' : ''}`} role="group" aria-label={`Actions for ${fullName}`}>
+        <button className="members-action-button edit" type="button" onClick={onEdit} title={`Edit ${fullName}`}>
+            <Pencil aria-hidden="true" />
+            <span className={compact ? 'sr-only' : ''}>Edit</span>
+        </button>
+        {canDelete && (
+            <button
+                className={`members-action-button delete ${member.canDelete ? '' : 'is-protected'}`}
+                type="button"
+                onClick={onDelete}
+                disabled={busy}
+                title={member.canDelete ? `Permanently delete ${fullName}` : (member.deleteBlockReason || 'Protected election record')}
+            >
+                <Trash2 aria-hidden="true" />
+                <span className={compact ? 'sr-only' : ''}>{deleteLabel}</span>
+            </button>
+        )}
+    </div>;
 }
 
 function Metric({ icon, label, value }: { icon: React.ReactNode; label: string; value: number }) {

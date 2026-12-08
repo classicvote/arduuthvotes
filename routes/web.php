@@ -7,6 +7,8 @@ use App\Http\Controllers\Admin\DashboardController as AdminDashboardController;
 use App\Http\Controllers\Admin\ElectionSettingsController as AdminElectionSettingsController;
 use App\Http\Controllers\Admin\MembersController as AdminMembersController;
 use App\Http\Controllers\Admin\ResultsController as AdminResultsController;
+use App\Http\Controllers\Admin\SettingsAuditController as AdminSettingsAuditController;
+use App\Http\Controllers\Admin\SuperAdminOverviewController as AdminSuperAdminOverviewController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\ResultsController;
@@ -60,6 +62,13 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::get('/admin-access', fn () => app(AdminDashboardController::class)->page('admin-access'))->name('admin-access');
         Route::get('/settings-audit', fn () => app(AdminDashboardController::class)->page('settings-audit'))->name('settings-audit');
         Route::post('/admin-access', [AdminAccessController::class, 'store'])->name('admin-access.store');
+        Route::patch('/admin-access/{administrator}', [AdminAccessController::class, 'update'])->name('admin-access.update');
+        Route::patch('/admin-access/{administrator}/status', [AdminAccessController::class, 'updateStatus'])->name('admin-access.status');
+        Route::delete('/admin-access/{administrator}', [AdminAccessController::class, 'destroy'])->name('admin-access.destroy');
+        Route::patch('/settings-audit/refresh-interval', [AdminSettingsAuditController::class, 'updateRefreshInterval'])->name('settings-audit.refresh-interval');
+        Route::get('/super-admin/live-standings', [AdminSuperAdminOverviewController::class, 'liveStandings'])
+            ->middleware(['throttle:live-standings', 'cache.headers:private;no_store;no_cache;must_revalidate'])
+            ->name('super-admin.live-standings');
     });
 });
 

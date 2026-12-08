@@ -416,8 +416,7 @@ class MembersController extends Controller
     {
         // Email corrections do not change member IDs, register entries or historical ballots.
         // Nevertheless, do not transfer account access while an election can be underway.
-        return $elections->filter(fn (Election $election): bool =>
-            $election->suspended
+        return $elections->filter(fn (Election $election): bool => $election->suspended
             || $election->pollStatus() === 'open'
             || ($election->lifecycle === 'open' && $election->pollStatus() !== 'closed'
                 && ($election->opens_at === null || ! $election->opens_at->isFuture()))

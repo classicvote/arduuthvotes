@@ -9,7 +9,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Position extends Model
 {
     public $incrementing = false;
+
     protected $keyType = 'string';
+
     protected $guarded = [];
 
     public function election(): BelongsTo
