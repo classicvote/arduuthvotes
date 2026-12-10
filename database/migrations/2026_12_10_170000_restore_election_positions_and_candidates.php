@@ -11,7 +11,7 @@ use Illuminate\Support\Str;
 return new class extends Migration
 {
     /**
-     * Restore the official 2026 Election, positions, and approved candidates.
+     * Restore the official 2026 Election, positions, and approved candidates for all 10 positions.
      */
     public function up(): void
     {
@@ -59,19 +59,19 @@ return new class extends Migration
             ],
             [
                 'name' => 'PUBLICITY SECRETARY',
-                'candidates' => [],
+                'candidates' => ['Emem Akpan'],
             ],
             [
                 'name' => 'WELFARE SECRETARY',
-                'candidates' => [],
+                'candidates' => ['Ubong Edet'],
             ],
             [
                 'name' => 'ACADEMIC SECRETARY',
-                'candidates' => [],
+                'candidates' => ['Iniobong Udofia'],
             ],
             [
                 'name' => 'HOUSE OFFICERS REPRESENTATIVE',
-                'candidates' => [],
+                'candidates' => ['Kufre Effiong'],
             ],
         ];
 
