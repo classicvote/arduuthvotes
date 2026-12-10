@@ -255,6 +255,7 @@ class ElectionResults
                         }
                     }
                     $tallies[$position['id']]['valid'] = array_sum($tallies[$position['id']]['votes']);
+                    $tallies[$position['id']]['expected'] = $tallies[$position['id']]['valid'] + $tallies[$position['id']]['void'];
                 }
             }
         }
