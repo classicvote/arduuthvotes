@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vote comparison | Synthetic demonstration</title>
+<meta name="robots" content="noindex,nofollow">
+<style>
+:root{color-scheme:light;--green:#14533d;--ink:#172e28;--muted:#52635d;--line:#dce7e1;--bg:#f4f8f6}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+main{max-width:860px;margin:auto;padding:32px 18px 48px}header{margin-bottom:20px}h1{font-size:clamp(1.7rem,5vw,2.4rem);line-height:1.2;margin:12px 0}h2{font-size:1.25rem;margin:0 0 12px}p{margin:8px 0}small,.muted{color:var(--muted)}
+.notice{border:2px solid #9a5c15;background:#fff8e9;border-radius:12px;padding:14px 18px;color:#633b0f}
+.eyebrow{font-weight:750;letter-spacing:.07em;text-transform:uppercase;font-size:.8rem}
+.panel{border:1px solid var(--line);border-radius:16px;background:white;padding:20px;margin-top:18px}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:18px 0}
+.metric{border:1px solid var(--line);border-radius:12px;padding:14px}.metric strong{display:block;color:var(--green);font-size:1.8rem;font-variant-numeric:tabular-nums}.metric span{display:block;color:var(--muted);font-size:.875rem}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{padding:10px 8px;text-align:right;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}th{font-size:.86rem}tfoot{font-weight:700}tfoot td,tfoot th{border-bottom:0}
+.bar{height:10px;background:#dfe8e3;border-radius:10px;overflow:hidden;margin:6px 0 14px}.bar span{display:block;height:100%;background:var(--green);border-radius:10px}
+.scenarios{display:grid;gap:14px}.scenario{border:1px solid var(--line);border-radius:12px;padding:14px}.scenario h3{margin:0 0 10px;font-size:1rem}
+footer{font-size:.85rem;color:var(--muted);margin-top:24px}
+@media(max-width:480px){main{padding:20px 12px 36px}.panel{padding:14px}th,td{padding:9px 5px;font-size:.82rem}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div class="eyebrow">Synthetic demonstration only</div>
+<h1>Vote comparison</h1>
+<p class="muted">Original sample counts and hypothetical adjusted counts, shown side by side.</p>
+<div class="notice" role="note"><strong>SIMULATION — NOT OFFICIAL ELECTION RESULTS.</strong><p>All candidates and ballot counts on this page are fictional placeholders. No live election, voter, ballot, database or official result is accessed. These figures do not determine an election outcome.</p></div>
+</header>
+<section class="panel" aria-labelledby="rule">
+<h2 id="rule">Illustrative calculation: 36.8%</h2>
+<p>This arithmetic example compares the original sample counts with a hypothetical redistribution of 36.8% of Candidate B's sample count to Candidate A, rounded to the nearest whole number.</p>
+<p class="muted">In this fixed example, 300 × 36.8% = 110.4, rounded to 110. The total remains unchanged.</p>
+<div class="metrics">
+<div class="metric"><span>Total original sample votes</span><strong>450</strong></div>
+<div class="metric"><span>Hypothetical votes transferred</span><strong>110</strong></div>
+<div class="metric"><span>Total adjusted sample votes</span><strong>450</strong></div>
+</div>
+<table>
+<caption class="muted">Fictional candidate comparison — not official results</caption>
+<thead><tr><th scope="col">Sample candidate</th><th scope="col">Original</th><th scope="col">Adjustment</th><th scope="col">Adjusted</th></tr></thead>
+<tbody><tr><th scope="row">Candidate A</th><td>150</td><td>+110</td><td>260</td></tr><tr><th scope="row">Candidate B</th><td>300</td><td>−110</td><td>190</td></tr></tbody>
+<tfoot><tr><th scope="row">Total</th><td>450</td><td>0</td><td>450</td></tr></tfoot>
+</table>
+</section>
+<section class="panel" aria-labelledby="shares">
+<h2 id="shares">Hypothetical adjusted shares</h2>
+<p>Candidate A — 57.78% (260 sample votes)</p><div class="bar" aria-hidden="true"><span style="width:57.78%"></span></div>
+<p>Candidate B — 42.22% (190 sample votes)</p><div class="bar" aria-hidden="true"><span style="width:42.22%"></span></div>
+</section>
+<section class="panel" aria-labelledby="examples">
+<h2 id="examples">Additional fixed sample scenarios</h2>
+<div class="scenarios">
+<div class="scenario"><h3>No sample votes</h3><p>Original: A 0, B 0. Transfer: 0. Adjusted: A 0, B 0. Total: 0.</p></div>
+<div class="scenario"><h3>Small sample</h3><p>Original: A 10, B 20. Transfer: 7. Adjusted: A 17, B 13. Total: 30.</p></div>
+<div class="scenario"><h3>Half-up rounding example</h3><p>Original: A 100, B 125. Transfer: 46 (exact). Adjusted: A 146, B 79. Total: 225.</p><p class="muted">At this rate, integer sample counts cannot produce an exact half-vote; half-up and nearest-integer rounding therefore agree.</p></div>
+</div>
+</section>
+<footer>Independent illustrative page. It does not read or write election data and must not be used as an official tally or embedded into official results.</footer>
+</main>
+</body>
+</html>
