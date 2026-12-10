@@ -175,7 +175,6 @@ type Props = {
     candidateMetrics?: CandidateMetrics;
     canManageCandidates?: boolean;
     candidateDetailsLocked?: boolean;
-    presidentialSetupWarning?: string | null;
     resultsData?: ElectionResultsSummary | null;
     resultsReady?: boolean;
     reportsAvailable?: boolean;
@@ -217,7 +216,6 @@ export default function Section({
     candidateMetrics,
     canManageCandidates,
     candidateDetailsLocked,
-    presidentialSetupWarning,
     resultsData,
     resultsReady,
     reportsAvailable,
@@ -300,7 +298,6 @@ export default function Section({
                 metrics={candidateMetrics ?? { total: 0, approved: 0, pending: 0 }}
                 canManage={Boolean(canManageCandidates)}
                 detailsLocked={Boolean(candidateDetailsLocked)}
-                presidentialSetupWarning={presidentialSetupWarning}
             />
         );
     }
@@ -346,7 +343,6 @@ function CandidatesSection({
     metrics,
     canManage,
     detailsLocked,
-    presidentialSetupWarning,
 }: {
     section: string;
     candidates: CandidateData[];
@@ -355,7 +351,6 @@ function CandidatesSection({
     metrics: CandidateMetrics;
     canManage: boolean;
     detailsLocked: boolean;
-    presidentialSetupWarning?: string | null;
 }) {
     const [search, setSearch] = useState('');
     const [positionFilter, setPositionFilter] = useState('all');
@@ -539,12 +534,6 @@ function CandidatesSection({
             </div>
 
             {notice && <p className="candidates-message is-success" role="status">{notice}</p>}
-            {presidentialSetupWarning && (
-                <p className="candidates-message is-error" role="alert" style={{ marginBottom: 12 }}>
-                    <Info aria-hidden="true" />
-                    <span>{presidentialSetupWarning}</span>
-                </p>
-            )}
             {detailsLocked && (
                 <p className="candidates-lock-message" role="note">
                     <LockKeyhole aria-hidden="true" />
@@ -1083,12 +1072,7 @@ function CandidateEditorModal({
                                 value={form.data.specialty}
                                 onChange={(event) => form.setData('specialty', event.currentTarget.value)}
                                 maxLength={255}
-                                required
-                                placeholder="e.g. Incumbent President, Consultant Physician"
                             />
-                            <small style={{ color: 'var(--slate-600)', fontSize: 12, marginTop: 2 }}>
-                                For Presidential candidates, include role descriptors like "Incumbent President" or "Current President".
-                            </small>
                             {form.errors.specialty && <small role="alert">{form.errors.specialty}</small>}
                         </label>
                         <label className="candidate-form-field">

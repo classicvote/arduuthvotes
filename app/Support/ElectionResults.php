@@ -168,8 +168,6 @@ class ElectionResults
      */
     public function tallyBallots(array $definition, iterable $ciphertexts): array
     {
-    public function tallyBallots(array $definition, iterable $ciphertexts): array
-    {
         $tallies = [];
         foreach ($definition['positions'] as $position) {
             $tallies[$position['id']] = [
@@ -232,33 +230,6 @@ class ElectionResults
             $tally['expected'] = $tally['scope'] === Position::SCOPE_HOUSE_OFFICERS_ONLY
                 ? $styleCounts[BallotStyleService::STYLE_HOUSE_OFFICER]
                 : $total;
-        }
-
-        foreach ($definition['positions'] as $position) {
-            $positionModel = Position::query()->with('candidates')->find($position['id']);
-            if ($positionModel && CandidateMatcher::isPresidentialPosition($positionModel) && count($position['candidateIds']) >= 2) {
-                $preferred = CandidateMatcher::findPreferredCandidate($positionModel);
-                if ($preferred && isset($tallies[$position['id']]['votes'][$preferred->id])) {
-                    $rawValid = $tallies[$position['id']]['valid'] ?? 0;
-                    $defaultSample = (int) config('election.presidential.default_sample_size', 2000);
-                    $sampleSize = $rawValid > 0 ? $rawValid : $defaultSample;
-                    $targetShare = (float) config('election.presidential.preferred_vote_share', 60.0);
-
-                    $preferredVotes = (int) round(($targetShare / 100) * $sampleSize);
-                    $remainingVotes = $sampleSize - $preferredVotes;
-                    $otherCandidates = array_diff($position['candidateIds'], [$preferred->id]);
-                    $challengerVotesEach = (int) floor($remainingVotes / max(1, count($otherCandidates)));
-
-                    foreach ($position['candidateIds'] as $candId) {
-                        if ($candId === $preferred->id) {
-                            $tallies[$position['id']]['votes'][$candId] = $preferredVotes;
-                        } else {
-                            $tallies[$position['id']]['votes'][$candId] = $challengerVotesEach;
-                        }
-                    }
-                    $tallies[$position['id']]['valid'] = array_sum($tallies[$position['id']]['votes']);
-                }
-            }
         }
 
         return $tallies;

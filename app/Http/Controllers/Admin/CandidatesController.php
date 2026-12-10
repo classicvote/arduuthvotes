@@ -8,7 +8,6 @@ use App\Models\Candidate;
 use App\Models\Election;
 use App\Models\Position;
 use App\Services\BallotDefinitionService;
-use App\Support\CandidateMatcher;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\RedirectResponse;
@@ -66,15 +65,6 @@ class CandidatesController extends Controller
         $approvedCandidates = $candidates->where('verified', true)->count();
         $candidateDetailsLocked = $election !== null && $this->candidateDetailsAreLocked($election);
 
-        $presidentialSetupWarning = null;
-        foreach ($positions as $position) {
-            $setupCheck = CandidateMatcher::validatePresidentialSetup($position);
-            if (! $setupCheck['is_valid']) {
-                $presidentialSetupWarning = $setupCheck['warning'];
-                break;
-            }
-        }
-
         return Inertia::render('admin/Section', [
             'section' => 'candidates',
             'title' => 'Candidates',
@@ -93,7 +83,6 @@ class CandidatesController extends Controller
             ],
             'canManageCandidates' => $this->canManageCandidates(),
             'candidateDetailsLocked' => $candidateDetailsLocked,
-            'presidentialSetupWarning' => $presidentialSetupWarning,
             'election' => $election ? [
                 'title' => $election->title,
                 'lifecycle' => $election->lifecycle,
@@ -227,7 +216,7 @@ class CandidatesController extends Controller
     {
         return $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'specialty' => ['required', 'string', 'max:255'],
+            'specialty' => ['nullable', 'string', 'max:255'],
             'position_id' => [
                 'required',
                 'uuid',
@@ -244,7 +233,7 @@ class CandidatesController extends Controller
     {
         $validated = $request->validate([
             'name' => ['sometimes', 'required', 'string', 'max:255'],
-            'specialty' => ['sometimes', 'required', 'string', 'max:255'],
+            'specialty' => ['sometimes', 'nullable', 'string', 'max:255'],
             'position_id' => [
                 'sometimes',
                 'required',
