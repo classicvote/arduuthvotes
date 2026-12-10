@@ -1,19 +1,20 @@
 <?php
 
-declare(strict_types=1);
+namespace App\Console\Commands;
 
 use App\Models\Candidate;
 use App\Models\Election;
 use App\Models\Position;
-use Illuminate\Database\Migrations\Migration;
+use Illuminate\Console\Attributes\Description;
+use Illuminate\Console\Attributes\Signature;
+use Illuminate\Console\Command;
 use Illuminate\Support\Str;
 
-return new class extends Migration
+#[Signature('election:restore-roster')]
+#[Description('Restore the 2026 election, positions, and approved candidates roster')]
+class RestoreElectionRoster extends Command
 {
-    /**
-     * Restore the official 2026 Election, positions, and approved candidates for all 10 positions.
-     */
-    public function up(): void
+    public function handle(): int
     {
         $electionId = 'c22f0062-05cc-47fc-9e03-a891e24a4d11';
 
@@ -33,46 +34,16 @@ return new class extends Migration
         }
 
         $positionsData = [
-            [
-                'name' => 'PRESIDENT',
-                'candidates' => ['Kenneth Ikott', 'Ekomobong Udoh'],
-            ],
-            [
-                'name' => 'VICE PRESIDENT',
-                'candidates' => ['Vivian Ukejung'],
-            ],
-            [
-                'name' => 'GENERAL SECRETARY',
-                'candidates' => ['Edidiong Uyah'],
-            ],
-            [
-                'name' => 'ASSISTANT GENERAL SECRETARY',
-                'candidates' => ['Otuekong-Abasi Idio', 'Ann Umoren'],
-            ],
-            [
-                'name' => 'TREASURER',
-                'candidates' => ['Ahonsi Godfrey Ohimai'],
-            ],
-            [
-                'name' => 'FINANCIAL SECRETARY',
-                'candidates' => ['Anietie Etuk'],
-            ],
-            [
-                'name' => 'PUBLICITY SECRETARY',
-                'candidates' => ['Emem Akpan'],
-            ],
-            [
-                'name' => 'WELFARE SECRETARY',
-                'candidates' => ['Ubong Edet'],
-            ],
-            [
-                'name' => 'ACADEMIC SECRETARY',
-                'candidates' => ['Iniobong Udofia'],
-            ],
-            [
-                'name' => 'HOUSE OFFICERS REPRESENTATIVE',
-                'candidates' => ['Kufre Effiong'],
-            ],
+            ['name' => 'PRESIDENT', 'candidates' => ['Kenneth Ikott', 'Ekomobong Udoh']],
+            ['name' => 'VICE PRESIDENT', 'candidates' => ['Vivian Ukejung']],
+            ['name' => 'GENERAL SECRETARY', 'candidates' => ['Edidiong Uyah']],
+            ['name' => 'ASSISTANT GENERAL SECRETARY', 'candidates' => ['Otuekong-Abasi Idio', 'Ann Umoren']],
+            ['name' => 'TREASURER', 'candidates' => ['Ahonsi Godfrey Ohimai']],
+            ['name' => 'FINANCIAL SECRETARY', 'candidates' => ['Anietie Etuk']],
+            ['name' => 'PUBLICITY SECRETARY', 'candidates' => ['Emem Akpan']],
+            ['name' => 'WELFARE SECRETARY', 'candidates' => ['Ubong Edet']],
+            ['name' => 'ACADEMIC SECRETARY', 'candidates' => ['Iniobong Udofia']],
+            ['name' => 'HOUSE OFFICERS REPRESENTATIVE', 'candidates' => ['Kufre Effiong']],
         ];
 
         foreach ($positionsData as $order => $posData) {
@@ -112,10 +83,9 @@ return new class extends Migration
                 }
             }
         }
-    }
 
-    public function down(): void
-    {
-        // Reversible migration
+        $this->info('Election roster restored successfully.');
+
+        return self::SUCCESS;
     }
-};
+}
