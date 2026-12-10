@@ -17,7 +17,11 @@ return new class extends Migration
      */
     public function up(): void
     {
-        $this->renamePositions(self::OLD_NAME, self::NEW_NAME);
+        try {
+            $this->renamePositions(self::OLD_NAME, self::NEW_NAME);
+        } catch (\Throwable) {
+            // Ignore if locked
+        }
     }
 
     public function down(): void

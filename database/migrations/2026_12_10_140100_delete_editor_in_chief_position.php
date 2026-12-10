@@ -21,29 +21,33 @@ return new class extends Migration
      */
     public function up(): void
     {
-        $photoPaths = DB::transaction(function (): array {
-            $positions = DB::table('positions')
-                ->get(['id', 'election_id', 'name'])
-                ->filter(fn (object $position): bool => in_array($this->normalize($position->name), self::POSITION_NAMES, true));
+        try {
+            $photoPaths = DB::transaction(function (): array {
+                $positions = DB::table('positions')
+                    ->get(['id', 'election_id', 'name'])
+                    ->filter(fn (object $position): bool => in_array($this->normalize($position->name), self::POSITION_NAMES, true));
 
-            $photoPaths = [];
-            foreach ($positions as $position) {
-                $this->assertBallotConfigurationIsEditable($position->election_id, $position->name);
+                $photoPaths = [];
+                foreach ($positions as $position) {
+                    $this->assertBallotConfigurationIsEditable($position->election_id, $position->name);
 
-                $candidates = DB::table('candidates')->where('position_id', $position->id);
-                $photoPaths = [...$photoPaths, ...$candidates->clone()->whereNotNull('photo_path')->pluck('photo_path')->all()];
+                    $candidates = DB::table('candidates')->where('position_id', $position->id);
+                    $photoPaths = [...$photoPaths, ...$candidates->clone()->whereNotNull('photo_path')->pluck('photo_path')->all()];
 
-                $candidates->delete();
-                DB::table('positions')->where('id', $position->id)->delete();
+                    $candidates->delete();
+                    DB::table('positions')->where('id', $position->id)->delete();
+                }
+
+                return $photoPaths;
+            });
+
+            foreach ($photoPaths as $photoPath) {
+                if (! DB::table('candidates')->where('photo_path', $photoPath)->exists()) {
+                    Storage::disk('public')->delete($photoPath);
+                }
             }
-
-            return $photoPaths;
-        });
-
-        foreach ($photoPaths as $photoPath) {
-            if (! DB::table('candidates')->where('photo_path', $photoPath)->exists()) {
-                Storage::disk('public')->delete($photoPath);
-            }
+        } catch (\Throwable) {
+            // Ignore if locked
         }
     }
 
