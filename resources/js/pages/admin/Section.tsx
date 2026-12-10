@@ -16,7 +16,6 @@ type ParticipationRow = {
     id: number;
     name: string;
     email: string;
-    specialty: string | null;
     votingStatus: 'voted' | 'not_voted';
 };
 
@@ -3133,7 +3132,6 @@ function ParticipationSection({
                             <thead>
                                 <tr>
                                     <th scope="col">Member</th>
-                                    <th scope="col">Specialty</th>
                                     <th scope="col">Voting status</th>
                                 </tr>
                             </thead>
@@ -3146,7 +3144,6 @@ function ParticipationSection({
                                                 <span><strong>{voter.name}</strong><small>{voter.email}</small></span>
                                             </div>
                                         </td>
-                                        <td>{voter.specialty || '—'}</td>
                                         <td><ParticipationStatus status={voter.votingStatus} /></td>
                                     </tr>
                                 ))}
@@ -3161,10 +3158,6 @@ function ParticipationSection({
                                 <div className="participation-mobile-identity">
                                     <span className="participation-avatar" aria-hidden="true">{initials(voter.name)}</span>
                                     <span><strong>{voter.name}</strong><small>{voter.email}</small></span>
-                                </div>
-                                <div className="participation-mobile-details">
-                                    <span>Specialty</span>
-                                    <strong>{voter.specialty || 'Not specified'}</strong>
                                 </div>
                                 <div className="participation-mobile-details">
                                     <span>Voting status</span>

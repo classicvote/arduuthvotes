@@ -667,9 +667,9 @@ a { color: inherit; }
 .positions-metric > div { min-width:0; display:grid; gap:3px; }
 .positions-metric > div > span { color:var(--green-900); font-size:14px; line-height:1.25; }
 .positions-metric strong { color:var(--green-900); font-family:Georgia,'Times New Roman',serif; font-size:36px; line-height:1; }
-.positions-dashboard-grid { display:grid; grid-template-columns:minmax(0,1.7fr) minmax(280px,.85fr); grid-template-areas:"register sidebar" "notice notice"; gap:14px; align-items:start; }
+.positions-dashboard-grid { display:grid; grid-template-columns:minmax(0,1fr); grid-template-areas:"register" "sidebar" "notice"; gap:14px; align-items:start; }
 .positions-register-card { grid-area:register; min-width:0; padding:18px; }
-.positions-sidebar { grid-area:sidebar; display:grid; align-content:start; gap:14px; }
+.positions-sidebar { grid-area:sidebar; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch; gap:14px; }
 .positions-ballot-summary { display:grid; gap:13px; padding:16px; }
 .positions-ballot-summary h3,.positions-rules-card h3 { margin:0; color:var(--green-900); font-family:Georgia,'Times New Roman',serif; font-size:25px; line-height:1.15; }
 .positions-ballot-included { min-width:0; display:flex; align-items:center; gap:12px; }
@@ -740,8 +740,8 @@ a { color: inherit; }
     .positions-filters { grid-template-columns:minmax(0,1fr) minmax(150px,.65fr); }
     .positions-search { grid-column:1 / -1; }
 }
-@media (max-width:1024px) {
-    .positions-dashboard-grid { grid-template-columns:minmax(0,1fr); grid-template-areas:"register" "notice" "sidebar"; gap:14px; }
+@media (max-width:768px) {
+    .positions-sidebar { grid-template-columns:minmax(0,1fr); }
 }
 @media (max-width:768px) {
     .positions-heading { align-items:flex-start; flex-direction:column; gap:14px; margin-bottom:16px; }
