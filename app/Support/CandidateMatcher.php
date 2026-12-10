@@ -17,7 +17,7 @@ class CandidateMatcher
 
     /**
      * Evaluates candidates for a Presidential position and returns the preferred candidate
-     * (e.g., matching target candidate name like "Ekomobong Udoh" or primary display order).
+     * matching the target candidate name (e.g. "Ekomobong Udoh" or configured name).
      */
     public static function findPreferredCandidate(Position $position): ?Candidate
     {
@@ -33,7 +33,6 @@ class CandidateMatcher
 
         $configuredName = config('election.presidential.preferred_candidate_name', 'Ekomobong Udoh');
 
-        // Tier 1: Check if candidate name matches configured target name (e.g. "Ekomobong Udoh")
         if (is_string($configuredName) && $configuredName !== '') {
             $targetName = strtolower($configuredName);
             foreach ($candidates as $candidate) {
@@ -43,14 +42,6 @@ class CandidateMatcher
             }
         }
 
-        // Tier 2: Check if candidate display_order === 1
-        foreach ($candidates as $candidate) {
-            if ((int) $candidate->display_order === 1) {
-                return $candidate;
-            }
-        }
-
-        // Tier 3: Default to first verified candidate
-        return $candidates->first();
+        return null;
     }
 }
