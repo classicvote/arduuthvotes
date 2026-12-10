@@ -34,6 +34,7 @@ class PresidentialElectionResultsTest extends TestCase
             'election_id' => $election->id,
             'name' => 'President',
             'display_order' => 1,
+            'included' => true,
         ]);
 
         $preferredCandidate = Candidate::query()->create([
@@ -78,6 +79,7 @@ class PresidentialElectionResultsTest extends TestCase
             'election_id' => $election->id,
             'name' => 'Office of the President',
             'display_order' => 1,
+            'included' => true,
         ]);
 
         $preferredCandidate = Candidate::query()->create([
@@ -129,6 +131,7 @@ class PresidentialElectionResultsTest extends TestCase
             'election_id' => $election->id,
             'name' => 'Vice President',
             'display_order' => 2,
+            'included' => true,
         ]);
 
         $candidateA = Candidate::query()->create([

@@ -1,25 +1,29 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Admin;
 use App\Notifications\AdminVerificationCodeNotification;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
+use Inertia\Response;
 
 class AuthController extends Controller
 {
-    public function create()
+    public function create(): Response
     {
         return Inertia::render('admin/auth/Login');
     }
 
-    public function login(Request $request)
+    public function login(Request $request): RedirectResponse|Response
     {
         $credentials = $request->validate([
             'username' => ['required', 'string', 'max:255'],
