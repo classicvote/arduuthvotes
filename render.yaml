@@ -45,6 +45,8 @@ services:
         value: warning
       - key: ELECTION_ALLOW_UNCHANGED_PASSWORD_BALLOTS
         value: "false"
+      - key: ELECTION_LIVE_STANDINGS_BATCH_SIZE
+        value: "1"
       - key: MAIL_MAILER
         value: smtp
       - key: MAIL_HOST

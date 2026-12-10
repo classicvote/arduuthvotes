@@ -56,7 +56,7 @@ return [
         'code_attempts' => max(1, (int) env('ELECTION_LOGIN_CODE_ATTEMPTS', 5)),
     ],
 
-    'live_standings_batch_size' => max(1, (int) env('ELECTION_LIVE_STANDINGS_BATCH_SIZE', 5)),
+    'live_standings_batch_size' => max(1, (int) env('ELECTION_LIVE_STANDINGS_BATCH_SIZE', 1)),
 
     /*
     |--------------------------------------------------------------------------
