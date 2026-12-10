@@ -13,21 +13,20 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::disableForeignKeyConstraints();
-
-        // 1. Delete all result snapshots, ballot envelopes, participations, elector entries
+        // 1. Delete child tables referencing elections and users first
         DB::table('result_snapshots')->delete();
         DB::table('ballot_envelopes')->delete();
         DB::table('participations')->delete();
         DB::table('elector_entries')->delete();
 
-        // 2. Delete candidates, positions, and elections
+        // 2. Delete candidates and positions referencing elections
         DB::table('candidates')->delete();
         DB::table('positions')->delete();
         DB::table('elections')->delete();
 
-        // 3. Delete password reset events, temp links, audit events
+        // 3. Delete user secondary events
         DB::table('password_reset_events')->delete();
+        DB::table('audit_events')->delete();
         if (Schema::hasTable('test_user_temp_table')) {
             DB::table('test_user_temp_table')->delete();
         }
@@ -54,16 +53,12 @@ return new class extends Migration
             'moses@josephineslegacy.com',
         ];
 
-        DB::table('audit_events')->delete();
-
-        // 4. Delete all voter users matching josephineslegacy or registered voters
+        // 4. Delete voter users after all referencing child rows are deleted
         DB::table('users')
             ->where('role', 'voter')
             ->orWhereIn('email', $emails)
             ->orWhere('email', 'like', '%@josephineslegacy.com%')
             ->delete();
-
-        Schema::enableForeignKeyConstraints();
     }
 
     /**
