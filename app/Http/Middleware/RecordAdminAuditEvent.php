@@ -17,6 +17,11 @@ class RecordAdminAuditEvent
      *
      * @param  Closure(Request): (Response)  $next
      */
+    /**
+     * Read-only routes that are still recorded because they export results.
+     */
+    private const AUDITED_DOWNLOADS = ['admin.results.report.pdf', 'admin.results.report.excel'];
+
     public function handle(Request $request, Closure $next): Response
     {
         $admin = Auth::guard('admin')->user();
@@ -25,7 +30,8 @@ class RecordAdminAuditEvent
 
         if (! $admin instanceof Admin
             || $admin->isSuperAdmin()
-            || ! in_array($request->method(), ['POST', 'PUT', 'PATCH', 'DELETE'], true)) {
+            || (! in_array($request->method(), ['POST', 'PUT', 'PATCH', 'DELETE'], true)
+                && ! in_array($request->route()?->getName(), self::AUDITED_DOWNLOADS, true))) {
             return $response;
         }
 
@@ -42,6 +48,9 @@ class RecordAdminAuditEvent
             'admin.members.eligibility' => 'Voter eligibility updated',
             'admin.members.update' => 'Member details updated',
             'admin.members.destroy' => 'Member deleted',
+            'admin.positions.inclusion' => 'Position ballot inclusion updated',
+            'admin.results.report.pdf' => 'Results PDF report downloaded',
+            'admin.results.report.excel' => 'Results Excel report downloaded',
             'admin.candidates.store' => 'Candidate added',
             'admin.candidates.update' => 'Candidate updated',
             'admin.candidates.approve' => 'Candidate approved',

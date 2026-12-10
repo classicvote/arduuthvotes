@@ -87,6 +87,7 @@ class AuthController extends Controller
         $request->session()->put('login_code_user_id', $user->getKey());
         $request->session()->put('login_code_email', Str::lower($user->email));
         $request->session()->put('login_code_expires_at', now()->addMinutes(5)->timestamp);
+        $request->session()->forget('login_code_failed_attempts');
 
         $user->notify(new LoginVerificationCodeNotification($code));
 
@@ -127,6 +128,17 @@ class AuthController extends Controller
         $user = $this->pendingLoginUser($request);
         $storedHash = $request->session()->get('login_code_hash');
         if (! $user || ! is_string($storedHash) || ! Hash::check($validated['code'], $storedHash)) {
+            $failedAttempts = (int) $request->session()->get('login_code_failed_attempts', 0) + 1;
+            if ($failedAttempts >= (int) config('election.sign_in_limits.code_attempts')) {
+                $this->clearLoginChallenge($request);
+
+                throw ValidationException::withMessages([
+                    'code' => 'Too many incorrect codes. Sign in again to receive a new verification code.',
+                ]);
+            }
+
+            $request->session()->put('login_code_failed_attempts', $failedAttempts);
+
             throw ValidationException::withMessages([
                 'code' => 'The verification code is invalid or has expired. Sign in again to request another code.',
             ]);
@@ -179,6 +191,7 @@ class AuthController extends Controller
             'login_code_email',
             'login_code_expires_at',
             'login_code_development',
+            'login_code_failed_attempts',
             'login_email',
         ]);
     }

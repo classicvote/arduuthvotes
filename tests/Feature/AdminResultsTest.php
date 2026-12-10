@@ -56,10 +56,17 @@ class AdminResultsTest extends TestCase
                 ->where('resultsData.metrics.eligibleVoters', 3)
                 ->where('resultsData.metrics.ballotsCast', 3)
                 ->where('resultsData.metrics.turnout', 100)
-                ->where("resultsData.tallies.{$president->id}.votes.{$winner->id}", 2)
-                ->where("resultsData.tallies.{$president->id}.votes.{$runnerUp->id}", 1)
-                ->where("resultsData.tallies.{$treasurer->id}.valid", 2)
-                ->where("resultsData.tallies.{$treasurer->id}.void", 1));
+                ->where('resultsData.integrity.passed', true)
+                ->where('reportsAvailable', true)
+                ->where('resultsData.positions.0.id', $president->id)
+                ->where('resultsData.positions.0.outcome', 'winner')
+                ->where('resultsData.positions.0.candidates.0.votes', 2)
+                ->where('resultsData.positions.0.candidates.0.isWinner', true)
+                ->where('resultsData.positions.0.candidates.1.votes', 1)
+                ->where('resultsData.positions.1.id', $treasurer->id)
+                ->where('resultsData.positions.1.method', 'candidate_selection')
+                ->where('resultsData.positions.1.validVotes', 2)
+                ->where('resultsData.positions.1.voidVotes', 1));
 
         $this->assertSame(
             ['Dr. Amina Ade', 'Dr. Bola Bello'],
@@ -210,12 +217,21 @@ class AdminResultsTest extends TestCase
 
     private function createVoter(string $memberId): User
     {
-        return User::factory()->create([
+        $voter = User::factory()->create([
             'member_id' => $memberId,
             'role' => 'voter',
             'must_change_password' => false,
             'password_changed_at' => now(),
         ]);
+
+        Election::query()->where('year', 2026)->first()?->electorEntries()->create([
+            'id' => (string) Str::uuid(),
+            'user_id' => $voter->getKey(),
+            'member_id' => $memberId,
+            'eligible' => true,
+        ]);
+
+        return $voter;
     }
 
     /**

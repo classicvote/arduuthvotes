@@ -3,7 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Models\Election;
-use Illuminate\Database\Eloquent\Relations\HasMany;
+use App\Models\Participation;
+use App\Models\User;
+use App\Services\BallotDefinitionService;
+use App\Services\BallotStyleService;
+use App\Services\BallotValidationService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
@@ -14,11 +18,25 @@ use Inertia\Inertia;
 
 class SubmitBallotController extends Controller
 {
-    public function __invoke(Request $request): RedirectResponse
-    {
+    private const ALLOWED_FIELDS = ['responses', 'ballot_version', 'submission_token'];
+
+    public function __invoke(
+        Request $request,
+        BallotDefinitionService $definitions,
+        BallotValidationService $validator,
+        BallotStyleService $styles,
+    ): RedirectResponse {
+        $unexpectedFields = array_diff(array_keys($request->except(['_token', '_method'])), self::ALLOWED_FIELDS);
+        if ($unexpectedFields !== []) {
+            throw ValidationException::withMessages([
+                'ballot' => 'Your ballot contained unexpected information and was not submitted.',
+            ]);
+        }
+
         $validated = $request->validate([
-            'choices' => ['required', 'array'],
-            'choices.*' => ['nullable', 'uuid'],
+            'responses' => ['required', 'array'],
+            'ballot_version' => ['required', 'string', 'size:64'],
+            'submission_token' => ['required', 'uuid'],
         ]);
 
         $user = $request->user();
@@ -33,64 +51,38 @@ class SubmitBallotController extends Controller
         }
 
         $election = Election::query()->where('year', 2026)->firstOrFail();
-        if (
-            $election->suspended
-            || $election->lifecycle !== 'open'
-            || $election->opens_at === null
-            || $election->closes_at === null
-            || $election->opens_at->isFuture()
-            || ! $election->closes_at->isFuture()
-        ) {
+        $acknowledgement = $this->acknowledgementFor($user, $validated['submission_token']);
+        if ($this->alreadySubmittedWith($election, $user, $acknowledgement)) {
+            return $this->successResponse($user);
+        }
+
+        if (! $election->isAcceptingBallots()) {
             abort(403, 'Voting is not currently open.');
         }
 
-        $positions = $election->positions()
-            ->with(['candidates' => fn (HasMany $query) => $query
-                ->where('verified', true)
-                ->select(['id', 'position_id'])])
-            ->get();
-        $choices = $validated['choices'];
-        $positionIds = $positions->modelKeys();
-        if (count($choices) !== count($positionIds) || array_diff(array_keys($choices), $positionIds) !== []) {
-            throw ValidationException::withMessages([
-                'choices' => 'Choose or abstain for every ballot position before submitting.',
-            ]);
-        }
+        $this->ensureVoterIsOnTheRegister($election, $user);
 
-        $validatedChoices = [];
-        foreach ($positions as $position) {
-            if (! array_key_exists($position->id, $choices)) {
-                throw ValidationException::withMessages([
-                    'choices' => 'Choose or abstain for every ballot position before submitting.',
-                ]);
-            }
+        $definition = $definitions->freezeForVoting($election);
+        $style = $styles->styleForUser($user);
+        $stylePositions = $styles->positionsForStyle($definition, $style);
+        $payload = $validator->validate($definition, $stylePositions, $style, $validated['responses'], $validated['ballot_version']);
+        $ciphertext = Crypt::encryptString(json_encode($payload, JSON_THROW_ON_ERROR));
 
-            $candidateId = $choices[$position->id];
-            if ($candidateId !== null && ! $position->candidates->contains('id', $candidateId)) {
-                throw ValidationException::withMessages([
-                    "choices.{$position->id}" => 'Select a candidate running for this position.',
-                ]);
-            }
-
-            $validatedChoices[$position->id] = $candidateId;
-        }
-
-        $ciphertext = Crypt::encryptString(json_encode($validatedChoices, JSON_THROW_ON_ERROR));
-        DB::transaction(function () use ($election, $user, $ciphertext): void {
+        $committed = DB::transaction(function () use ($election, $user, $ciphertext, $acknowledgement, $definition): bool {
             $lockedElection = Election::query()
                 ->whereKey($election->getKey())
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if (
-                $lockedElection->suspended
-                || $lockedElection->lifecycle !== 'open'
-                || $lockedElection->opens_at === null
-                || $lockedElection->closes_at === null
-                || $lockedElection->opens_at->isFuture()
-                || ! $lockedElection->closes_at->isFuture()
-            ) {
+            if (! $lockedElection->isAcceptingBallots()) {
                 abort(403, 'Voting is not currently open.');
+            }
+
+            $frozenFingerprint = $lockedElection->ballot_definition['fingerprint'] ?? null;
+            if ($frozenFingerprint !== null && $frozenFingerprint !== $definition['fingerprint']) {
+                throw ValidationException::withMessages([
+                    'ballot' => 'This ballot has changed since you opened it. Return to the ballot to review the current positions.',
+                ]);
             }
 
             $submittedAt = now();
@@ -98,7 +90,7 @@ class SubmitBallotController extends Controller
                 'id' => (string) Str::uuid(),
                 'election_id' => $lockedElection->id,
                 'user_id' => $user->id,
-                'acknowledgement' => (string) Str::uuid(),
+                'acknowledgement' => $acknowledgement,
                 'status' => 'submitted',
                 'submitted_at' => $submittedAt,
                 'created_at' => $submittedAt,
@@ -106,9 +98,7 @@ class SubmitBallotController extends Controller
             ]);
 
             if ($participationInserted !== 1) {
-                throw ValidationException::withMessages([
-                    'ballot' => 'A ballot has already been submitted for this election.',
-                ]);
+                return false;
             }
 
             $lockedElection->ballotEnvelopes()->create([
@@ -118,8 +108,52 @@ class SubmitBallotController extends Controller
                 'key_version' => 1,
                 'created_at' => $submittedAt,
             ]);
+
+            return true;
         });
 
+        if (! $committed && ! $this->alreadySubmittedWith($election, $user, $acknowledgement)) {
+            throw ValidationException::withMessages([
+                'ballot' => 'A ballot has already been submitted for this election.',
+            ]);
+        }
+
+        return $this->successResponse($user);
+    }
+
+    /**
+     * A retry of the same submission (double click, dropped connection) carries
+     * the same token, so it is recognised as already committed.
+     */
+    private function acknowledgementFor(User $user, string $submissionToken): string
+    {
+        return hash_hmac('sha256', $user->getKey().'|'.Str::lower($submissionToken), (string) config('app.key'));
+    }
+
+    private function alreadySubmittedWith(Election $election, User $user, string $acknowledgement): bool
+    {
+        return Participation::query()
+            ->where('election_id', $election->getKey())
+            ->where('user_id', $user->getKey())
+            ->where('acknowledgement', $acknowledgement)
+            ->where('status', 'submitted')
+            ->exists();
+    }
+
+    private function ensureVoterIsOnTheRegister(Election $election, User $user): void
+    {
+        $isEligible = $election->electorEntries()
+            ->where('user_id', $user->getKey())
+            ->where('eligible', true)
+            ->exists();
+
+        if (! $isEligible) {
+            abort(403, 'Your membership is not on the eligible voter register for this election. Contact the election administrator.');
+        }
+    }
+
+    private function successResponse(User $user): RedirectResponse
+    {
         Inertia::clearHistory();
 
         return redirect()->route('ballot.success')->with('ballot_success_user_id', $user->getKey());

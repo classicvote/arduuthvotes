@@ -13,10 +13,12 @@ class ResultsController extends Controller
     public function __invoke(ElectionResults $results): Response|RedirectResponse
     {
         $election = Election::query()->where('year', 2026)->first();
-        if ($election && ($election->closes_at === null || $election->closes_at->isFuture())) {
+        if ($election && ! $election->resultsArePublished()) {
             return redirect()->route('results.status');
         }
 
-        return Inertia::render('election/Results', $results->summarize($election));
+        return Inertia::render('election/Results', [
+            'results' => $election ? $results->published($election) : $results->summarize(null),
+        ]);
     }
 }

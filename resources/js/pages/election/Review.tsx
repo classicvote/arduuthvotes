@@ -1,97 +1,133 @@
-import { LockKeyhole, Check, ArrowLeft, ArrowRight } from 'lucide-react';
+import { ArrowLeft, Info } from 'lucide-react';
 import { Link, router } from '@inertiajs/react';
 import { useState } from 'react';
-import Alert from '../../components/Alert';
 import ElectionLayout from '../../layouts/ElectionLayout';
-import CandidatePortrait from '../../components/election/CandidatePortrait';
-import { clearBallotChoices, readBallotChoices } from '../../components/election/ballotState';
+import BallotReviewItem from '../../components/election/ballot/BallotReviewItem';
+import FinalConfirmation from '../../components/election/ballot/FinalConfirmation';
+import {
+    clearBallotResponses,
+    countCompleted,
+    readBallotResponses,
+    requestPositionFocus,
+    submissionTokenFor,
+    toSubmissionResponses,
+    type BallotData,
+} from '../../components/election/ballotState';
 import { appPath } from '../../utils/appPath';
 
-type ReviewCandidate = { id: string; name: string; specialty: string | null; photoUrl?: string | null };
-type ReviewPosition = { id: string; name: string; candidates: ReviewCandidate[] };
-type ReviewProps = { positions?: ReviewPosition[] };
+type ReviewProps = { ballot: BallotData };
 
-export default function Review({ positions = [] }: ReviewProps) {
+function plural(count: number, singular: string, pluralForm: string): string {
+    return `${count} ${count === 1 ? singular : pluralForm}`;
+}
+
+export default function Review({ ballot }: ReviewProps) {
+    const { positions, version } = ballot;
+    const [responses] = useState(() => readBallotResponses(version));
     const [confirmed, setConfirmed] = useState(false);
     const [processing, setProcessing] = useState(false);
     const [submitError, setSubmitError] = useState('');
-    const [choices] = useState(readBallotChoices);
-    const completedCount = positions.filter((position) => choices[position.id] !== undefined).length;
-    const abstentionCount = positions.filter((position) => choices[position.id] === `abstain:${position.id}`).length;
-    const selectionCount = completedCount - abstentionCount;
-    const allPositionsComplete = positions.length > 0 && completedCount === positions.length;
+    const completed = countCompleted(positions, responses);
+    const complete = positions.length > 0 && completed === positions.length;
+    const selections = positions.filter((position) => position.method === 'candidate_selection' && responses[position.id]?.type === 'candidate').length;
+    const approvals = positions.filter((position) => position.method === 'approval_vote' && responses[position.id]?.type === 'approval').length;
+    const abstentions = positions.filter((position) => responses[position.id]?.type === 'abstain').length;
+
+    const summaryParts = [
+        selections > 0 ? plural(selections, 'candidate selected', 'candidates selected') : null,
+        approvals > 0 ? plural(approvals, 'Yes/No vote', 'Yes/No votes') : null,
+        abstentions > 0 ? plural(abstentions, 'abstention', 'abstentions') : null,
+        positions.length - completed > 0 ? `${positions.length - completed} incomplete` : null,
+    ].filter(Boolean);
+
+    const changePosition = (positionId: string) => {
+        requestPositionFocus(positionId);
+        router.visit(appPath('/ballot'));
+    };
 
     const submitBallot = () => {
-        const submissionChoices = Object.fromEntries(positions.map((position) => [
-            position.id,
-            choices[position.id]?.startsWith('abstain:') ? null : choices[position.id] ?? null,
-        ]));
+        if (!complete || !confirmed || processing) return;
 
         setSubmitError('');
         setProcessing(true);
-        router.post(appPath('/ballot'), { choices: submissionChoices }, {
-            onSuccess: () => clearBallotChoices(),
-            onError: (errors) => setSubmitError(errors.ballot ?? errors.choices ?? 'Your ballot could not be submitted. Please try again.'),
+        router.post(appPath('/ballot'), {
+            ballot_version: version,
+            // The same token is reused if this exact ballot is retried after a dropped connection.
+            submission_token: submissionTokenFor(version),
+            responses: toSubmissionResponses(positions, responses),
+        }, {
+            preserveScroll: true,
+            onSuccess: () => clearBallotResponses(),
+            onError: (errors) => setSubmitError(
+                errors.ballot
+                ?? errors.responses
+                ?? Object.entries(errors).find(([key]) => key.startsWith('responses.'))?.[1]
+                ?? 'Your ballot could not be submitted. Please try again.',
+            ),
+            onHttpException: (response) => {
+                setSubmitError(response.status === 403
+                    ? 'Your ballot could not be accepted. The poll may have closed, or your membership is not on the eligible voter register.'
+                    : response.status === 419
+                        ? 'Your session expired. Refresh the page and sign in again; your ballot has not been submitted.'
+                        : 'Your ballot could not be submitted. Please try again.');
+
+                return false;
+            },
+            onNetworkError: () => {
+                setSubmitError('We could not reach the server. Check your connection and press Submit ballot again; your ballot will only be counted once.');
+
+                return false;
+            },
             onFinish: () => setProcessing(false),
         });
     };
 
     return (
         <ElectionLayout showSignOut>
-            <main className="election-main">
-                <h1 className="page-title serif">Review your ballot</h1>
-                <p className="page-subtitle">Check your choices before you submit. You can still change any position.</p>
-                <div className="review-grid">
-                    <section className="review-card">
-                        <h2 style={{color:'var(--green-900)',marginTop:0}}>Your ballot</h2>
-                        <p>{selectionCount} candidate selections · {abstentionCount} abstentions · {positions.length - completedCount} incomplete</p>
-                        {positions.map((position) => {
-                            const choice = choices[position.id];
-                            const isAbstained = choice === `abstain:${position.id}`;
-                            const candidate = position.candidates.find((item) => item.id === choice);
-
-                            return (
-                                <div className="review-row" key={position.id}>
-                                    <span className="badge review-position-badge">{position.name}</span>
-                                    {candidate
-                                        ? <CandidatePortrait name={candidate.name} photoUrl={candidate.photoUrl} />
-                                        : <span className="candidate-photo" aria-hidden="true">{isAbstained ? '—' : '?'}</span>}
-                                    <div className="review-candidate-details">
-                                        <strong>{candidate?.name ?? (isAbstained ? 'Abstained' : 'Not selected')}</strong>
-                                        <div>{candidate?.specialty ?? (isAbstained ? 'No vote for this position' : 'Choose a candidate or abstain')}</div>
-                                    </div>
-                                    <Link
-                                        className="change-link"
-                                        href={appPath(`/ballot?position=${encodeURIComponent(position.id)}`)}
-                                        aria-label={`Change choice for ${position.name}`}
-                                        style={{fontWeight:800}}
-                                    >
-                                        Change
-                                    </Link>
-                                </div>
-                            );
-                        })}
+            <main className="election-main vb-main">
+                <h1 className="vb-title">Review your ballot</h1>
+                <p className="vb-subtitle">Check your choices before you submit. You can still change any position.</p>
+                {!complete ? (
+                    <section className="vb-empty" role="status">
+                        <Info aria-hidden="true" />
+                        <div>
+                            <strong>{completed === 0 ? 'Your ballot choices are not available' : 'Your ballot is not complete'}</strong>
+                            <span>
+                                {completed === 0
+                                    ? 'Choices are kept only on this page for your privacy, so they are cleared if the page is reloaded or the ballot changes. Return to the ballot to make your choices.'
+                                    : `${completed} of ${positions.length} positions have a response. Return to the ballot to finish.`}
+                            </span>
+                            <Link href={appPath('/ballot')} className="vb-back-link"><ArrowLeft aria-hidden="true" /> Back to ballot</Link>
+                        </div>
                     </section>
-                    <aside className="review-card" aria-labelledby="final-confirmation">
-                        <h2 id="final-confirmation" style={{color:'var(--green-900)',marginTop:0}}>Final confirmation</h2>
-                        <div className="notice"><Check /> {completedCount} of {positions.length} positions completed</div>
-                        <p className="irreversible-warning"><strong>Once submitted, your ballot cannot be changed.</strong></p>
-                        <label className="final-confirmation">
-                            <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />
-                            I confirm these are my choices.
-                        </label>
-                        {submitError && <Alert>{submitError}</Alert>}
-                        <button
-                            className="primary-button submit-ballot-button"
-                            disabled={!confirmed || !allPositionsComplete || processing}
-                            onClick={submitBallot}
-                        >
-                            {processing ? 'Submitting…' : 'Submit ballot'} {!processing && <ArrowRight />}
-                        </button>
-                        <p className="privacy-assurance"><LockKeyhole size={22} strokeWidth={2.25} aria-hidden="true" /> Your ballot is private.</p>
-                    </aside>
-                </div>
-                <Link href={appPath('/ballot')} className="back-to-ballot"><ArrowLeft /> Back to ballot</Link>
+                ) : (
+                    <div className="vb-layout vb-review-layout">
+                        <section className="vb-review" aria-labelledby="your-ballot">
+                            <h2 id="your-ballot">Your ballot</h2>
+                            <p className="vb-review-summary">{summaryParts.join(' · ')}</p>
+                            <ul className="vb-review-list">
+                                {positions.map((position) => (
+                                    <BallotReviewItem
+                                        key={position.id}
+                                        position={position}
+                                        response={responses[position.id]}
+                                        onChange={() => changePosition(position.id)}
+                                    />
+                                ))}
+                            </ul>
+                            <Link href={appPath('/ballot')} className="vb-back-link"><ArrowLeft aria-hidden="true" /> Back to ballot</Link>
+                        </section>
+                        <FinalConfirmation
+                            completed={completed}
+                            total={positions.length}
+                            confirmed={confirmed}
+                            processing={processing}
+                            error={submitError}
+                            onConfirmedChange={setConfirmed}
+                            onSubmit={submitBallot}
+                        />
+                    </div>
+                )}
             </main>
         </ElectionLayout>
     );

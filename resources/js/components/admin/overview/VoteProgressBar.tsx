@@ -1,7 +1,7 @@
 type VoteProgressBarProps = {
     /** Unrounded percentage between 0 and 100; the width always matches the reported value. */
     percentage: number;
-    tone: 'leading' | 'trailing' | 'tied' | 'awaiting' | 'participation';
+    tone: 'leading' | 'trailing' | 'tied' | 'awaiting' | 'participation' | 'yes' | 'no';
     label: string;
     valueText: string;
 };

@@ -7,6 +7,7 @@ use App\Models\Candidate;
 use App\Models\Election;
 use App\Models\Position;
 use App\Models\User;
+use App\Services\BallotDefinitionService;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Crypt;
@@ -23,16 +24,15 @@ class SubmitBallotControllerTest extends TestCase
         [$election, $positions, $candidates] = $this->createElectionWithTwoPositions();
         $voter = $this->createVoter('ARD-TEST-001', true);
         $this->createVoter('ARD-TEST-002', true);
-        $this->createVoter('ARD-TEST-003', false);
+        $this->createVoter('ARD-TEST-003', false, onRegister: false);
         User::factory()->create(['role' => 'officer', 'member_id' => 'ARD-TEST-004']);
+        $version = $this->ballotVersion($voter);
 
         $this->actingAs($voter)
-            ->post('/ballot', [
-                'choices' => [
-                    $positions[0]->id => $candidates[0]->id,
-                    $positions[1]->id => null,
-                ],
-            ])
+            ->post('/ballot', $this->payload($version, [
+                ['position_id' => $positions[0]->id, 'type' => 'candidate', 'candidate_id' => $candidates[0]->id],
+                ['position_id' => $positions[1]->id, 'type' => 'abstain'],
+            ]))
             ->assertRedirect('/success');
 
         $successPage = $this->get('/success')->assertOk();
@@ -46,19 +46,22 @@ class SubmitBallotControllerTest extends TestCase
         $this->assertDatabaseCount('participations', 1);
         $this->assertDatabaseCount('ballot_envelopes', 1);
         $envelope = BallotEnvelope::query()->firstOrFail();
-        $this->assertSame(
-            [$positions[0]->id => $candidates[0]->id, $positions[1]->id => null],
-            json_decode(Crypt::decryptString($envelope->ciphertext), true, 512, JSON_THROW_ON_ERROR),
-        );
+        $stored = json_decode(Crypt::decryptString($envelope->ciphertext), true, 512, JSON_THROW_ON_ERROR);
+        $this->assertSame(3, $stored['format']);
+        $this->assertSame($version, $stored['definition']);
+        $this->assertSame('general', $stored['style']);
+        $this->assertSame([
+            $positions[0]->id => ['type' => 'candidate', 'candidate' => $candidates[0]->id],
+            $positions[1]->id => ['type' => 'abstain'],
+        ], $stored['responses']);
+        $this->assertSame(['format', 'definition', 'style', 'responses'], array_keys($stored));
 
         $this->from('/review')
             ->actingAs($voter)
-            ->post('/ballot', [
-                'choices' => [
-                    $positions[0]->id => $candidates[0]->id,
-                    $positions[1]->id => null,
-                ],
-            ])
+            ->post('/ballot', $this->payload($version, [
+                ['position_id' => $positions[0]->id, 'type' => 'candidate', 'candidate_id' => $candidates[0]->id],
+                ['position_id' => $positions[1]->id, 'type' => 'abstain'],
+            ]))
             ->assertRedirect('/review')
             ->assertSessionHasErrors('ballot');
 
@@ -67,14 +70,51 @@ class SubmitBallotControllerTest extends TestCase
 
         $this->travel(2)->hours();
         $results = $this->get('/results')->assertOk();
-        $this->assertSame([
-            'membersEnrolled' => 3,
-            'eligibleVoters' => 2,
-            'ballotsCast' => 1,
-            'turnout' => 50,
-        ], $results->inertiaProps('metrics'));
-        $this->assertSame(1, $results->inertiaProps("tallies.{$positions[0]->id}.votes.{$candidates[0]->id}"));
-        $this->assertSame(1, $results->inertiaProps("tallies.{$positions[1]->id}.void"));
+        $this->assertSame(3, $results->inertiaProps('results.metrics.membersEnrolled'));
+        $this->assertSame(2, $results->inertiaProps('results.metrics.eligibleVoters'));
+        $this->assertSame(1, $results->inertiaProps('results.metrics.ballotsCast'));
+        $this->assertSame('50%', $results->inertiaProps('results.metrics.turnoutLabel'));
+        $this->assertSame(1, $results->inertiaProps('results.positions.0.candidates.0.votes'));
+        $this->assertSame(1, $results->inertiaProps('results.positions.1.voidVotes'));
+        $this->assertSame(0, $results->inertiaProps('results.positions.1.validVotes'));
+    }
+
+    public function test_a_retried_submission_with_the_same_token_is_recognised_as_already_committed(): void
+    {
+        [, $positions, $candidates] = $this->createElectionWithTwoPositions();
+        $voter = $this->createVoter('ARD-TEST-020', true);
+        $payload = $this->payload($this->ballotVersion($voter), [
+            ['position_id' => $positions[0]->id, 'type' => 'candidate', 'candidate_id' => $candidates[0]->id],
+            ['position_id' => $positions[1]->id, 'type' => 'abstain'],
+        ]);
+
+        $this->actingAs($voter)->post('/ballot', $payload)->assertRedirect('/success');
+        $this->actingAs($voter)->post('/ballot', $payload)->assertRedirect('/success')->assertSessionHasNoErrors();
+
+        $this->assertDatabaseCount('participations', 1);
+        $this->assertDatabaseCount('ballot_envelopes', 1);
+    }
+
+    public function test_voter_not_on_the_eligible_register_cannot_submit(): void
+    {
+        [$election, $positions, $candidates] = $this->createElectionWithTwoPositions();
+        $voter = $this->createVoter('ARD-TEST-021', true, onRegister: false);
+        $ineligible = $this->createVoter('ARD-TEST-022', true);
+        $election->electorEntries()->where('user_id', $ineligible->id)->update(['eligible' => false]);
+        $version = app(BallotDefinitionService::class)->build($election)['fingerprint'];
+
+        foreach ([$voter, $ineligible] as $member) {
+            $this->actingAs($member)
+                ->withHeaders(['X-Inertia' => 'true'])
+                ->post('/ballot', $this->payload($version, [
+                    ['position_id' => $positions[0]->id, 'type' => 'candidate', 'candidate_id' => $candidates[0]->id],
+                    ['position_id' => $positions[1]->id, 'type' => 'abstain'],
+                ]))
+                ->assertForbidden();
+        }
+
+        $this->assertDatabaseCount('participations', 0);
+        $this->assertDatabaseCount('ballot_envelopes', 0);
     }
 
     public function test_candidate_from_another_position_is_rejected_without_recording_a_ballot(): void
@@ -84,14 +124,12 @@ class SubmitBallotControllerTest extends TestCase
 
         $this->from('/review')
             ->actingAs($voter)
-            ->post('/ballot', [
-                'choices' => [
-                    $positions[0]->id => $candidates[0]->id,
-                    $positions[1]->id => $candidates[0]->id,
-                ],
-            ])
+            ->post('/ballot', $this->payload($this->ballotVersion($voter), [
+                ['position_id' => $positions[0]->id, 'type' => 'candidate', 'candidate_id' => $candidates[0]->id],
+                ['position_id' => $positions[1]->id, 'type' => 'candidate', 'candidate_id' => $candidates[0]->id],
+            ]))
             ->assertRedirect('/review')
-            ->assertSessionHasErrors("choices.{$positions[1]->id}");
+            ->assertSessionHasErrors("responses.{$positions[1]->id}");
 
         $this->assertDatabaseCount('participations', 0);
         $this->assertDatabaseCount('ballot_envelopes', 0);
@@ -105,7 +143,7 @@ class SubmitBallotControllerTest extends TestCase
             'position_id' => $positions[0]->id,
             'name' => 'Pending Candidate',
             'specialty' => 'Family Medicine',
-            'display_order' => 2,
+            'display_order' => 3,
             'verified' => false,
         ]);
         $voter = $this->createVoter('ARD-TEST-011', true);
@@ -115,7 +153,7 @@ class SubmitBallotControllerTest extends TestCase
             ->get('/ballot')
             ->assertOk()
             ->assertInertia(fn ($page) => $page
-                ->where('positions.0.candidates', fn ($candidates) => collect($candidates)
+                ->where('ballot.positions.0.candidates', fn ($candidates) => collect($candidates)
                     ->pluck('name')
                     ->doesntContain('Pending Candidate')));
     }
@@ -128,21 +166,19 @@ class SubmitBallotControllerTest extends TestCase
             'position_id' => $positions[0]->id,
             'name' => 'Pending Candidate',
             'specialty' => 'Family Medicine',
-            'display_order' => 2,
+            'display_order' => 3,
             'verified' => false,
         ]);
         $voter = $this->createVoter('ARD-TEST-012', true);
 
         $this->from('/review')
             ->actingAs($voter)
-            ->post('/ballot', [
-                'choices' => [
-                    $positions[0]->id => $pendingCandidate->id,
-                    $positions[1]->id => null,
-                ],
-            ])
+            ->post('/ballot', $this->payload($this->ballotVersion($voter), [
+                ['position_id' => $positions[0]->id, 'type' => 'candidate', 'candidate_id' => $pendingCandidate->id],
+                ['position_id' => $positions[1]->id, 'type' => 'abstain'],
+            ]))
             ->assertRedirect('/review')
-            ->assertSessionHasErrors("choices.{$positions[0]->id}");
+            ->assertSessionHasErrors("responses.{$positions[0]->id}");
 
         $this->assertDatabaseCount('participations', 0);
         $this->assertDatabaseCount('ballot_envelopes', 0);
@@ -159,12 +195,10 @@ class SubmitBallotControllerTest extends TestCase
         $voter = $this->createVoter('ARD-TEST-010', true);
 
         $this->actingAs($voter)
-            ->post('/ballot', [
-                'choices' => [
-                    $positions[0]->id => $candidates[0]->id,
-                    $positions[1]->id => null,
-                ],
-            ])
+            ->post('/ballot', $this->payload(str_repeat('0', 64), [
+                ['position_id' => $positions[0]->id, 'type' => 'candidate', 'candidate_id' => $candidates[0]->id],
+                ['position_id' => $positions[1]->id, 'type' => 'abstain'],
+            ]))
             ->assertRedirect('/')
             ->assertSessionHasErrors('email');
 
@@ -180,12 +214,10 @@ class SubmitBallotControllerTest extends TestCase
 
         $response = $this->actingAs($voter)
             ->withHeaders(['X-Inertia' => 'true'])
-            ->post('/ballot', [
-                'choices' => [
-                    $positions[0]->id => $candidates[0]->id,
-                    $positions[1]->id => null,
-                ],
-            ]);
+            ->post('/ballot', $this->payload(str_repeat('0', 64), [
+                ['position_id' => $positions[0]->id, 'type' => 'candidate', 'candidate_id' => $candidates[0]->id],
+                ['position_id' => $positions[1]->id, 'type' => 'abstain'],
+            ]));
 
         $response
             ->assertForbidden()
@@ -203,12 +235,10 @@ class SubmitBallotControllerTest extends TestCase
         $voter = $this->createVoter('ARD-TEST-008', false);
 
         $this->actingAs($voter)
-            ->post('/ballot', [
-                'choices' => [
-                    $positions[0]->id => $candidates[0]->id,
-                    $positions[1]->id => null,
-                ],
-            ])
+            ->post('/ballot', $this->payload($this->ballotVersion($voter), [
+                ['position_id' => $positions[0]->id, 'type' => 'candidate', 'candidate_id' => $candidates[0]->id],
+                ['position_id' => $positions[1]->id, 'type' => 'abstain'],
+            ]))
             ->assertRedirect('/success');
 
         $this->assertDatabaseHas('participations', [
@@ -227,12 +257,10 @@ class SubmitBallotControllerTest extends TestCase
         $this->withoutMiddleware(PreventRequestForgery::class)
             ->actingAs($voter)
             ->withHeaders(['X-Inertia' => 'true'])
-            ->post('/ballot', [
-                'choices' => [
-                    $positions[0]->id => $candidates[0]->id,
-                    $positions[1]->id => null,
-                ],
-            ])
+            ->post('/ballot', $this->payload(str_repeat('0', 64), [
+                ['position_id' => $positions[0]->id, 'type' => 'candidate', 'candidate_id' => $candidates[0]->id],
+                ['position_id' => $positions[1]->id, 'type' => 'abstain'],
+            ]))
             ->assertForbidden()
             ->assertJsonPath('props.error.message', 'Only eligible voters who have changed their password can submit a ballot.');
 
@@ -318,18 +346,60 @@ class SubmitBallotControllerTest extends TestCase
                 'display_order' => 1,
                 'verified' => true,
             ]);
+            Candidate::query()->create([
+                'id' => (string) Str::uuid(),
+                'position_id' => $position->id,
+                'name' => "Runner Candidate {$index}",
+                'specialty' => 'Paediatrics',
+                'display_order' => 2,
+                'verified' => true,
+            ]);
         }
 
         return [$election, $positions, $candidates];
     }
 
-    private function createVoter(string $memberId, bool $hasChangedPassword): User
+    private function createVoter(string $memberId, bool $hasChangedPassword, bool $onRegister = true): User
     {
-        return User::factory()->create([
+        $voter = User::factory()->create([
             'member_id' => $memberId,
             'role' => 'voter',
             'must_change_password' => ! $hasChangedPassword,
             'password_changed_at' => $hasChangedPassword ? now() : null,
         ]);
+
+        $election = Election::query()->where('year', 2026)->first();
+        if ($onRegister && $election) {
+            $election->electorEntries()->create([
+                'id' => (string) Str::uuid(),
+                'user_id' => $voter->id,
+                'member_id' => $memberId,
+                'eligible' => true,
+            ]);
+        }
+
+        return $voter;
+    }
+
+    /**
+     * The ballot version the voter's ballot page carries.
+     */
+    private function ballotVersion(User $voter): string
+    {
+        return app(BallotDefinitionService::class)
+            ->build(Election::query()->where('year', 2026)->firstOrFail())['fingerprint'];
+    }
+
+    /**
+     * @param  list<array<string, string>>  $responses
+     * @return array{ballot_version: string, submission_token: string, responses: list<array<string, string>>}
+     */
+    private function payload(string $version, array $responses): array
+    {
+        return [
+            'ballot_version' => $version,
+            'submission_token' => (string) Str::uuid(),
+            'responses' => $responses,
+        ];
     }
 }

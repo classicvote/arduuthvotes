@@ -95,7 +95,7 @@ class DashboardController extends Controller
                 ? $election->positions()->withCount([
                     'candidates',
                     'candidates as approved_candidates_count' => fn ($query) => $query->where('verified', true),
-                ])->get(['id', 'name', 'display_order'])
+                ])->get(['id', 'name', 'display_order', 'included', 'voting_scope'])
                 : [],
             'admins' => $this->canManageAdmins()
                 ? Admin::query()->where('role', '!=', 'super_admin')->orderBy('name')->get(['id', 'name', 'username', 'email', 'role', 'status', 'two_factor_confirmed_at'])
@@ -153,6 +153,10 @@ class DashboardController extends Controller
                 'showCountdown' => $election->show_countdown,
             ] : null,
             'serverNow' => now()->toIso8601String(),
+            'positionsManagement' => $section === 'positions' ? [
+                'canManage' => in_array(Auth::guard('admin')->user()?->role, ['super_admin', 'election_admin'], true),
+                'locked' => $election?->ballotConfigurationIsLocked() ?? false,
+            ] : null,
             'settingsAudit' => $section === 'settings-audit' ? [
                 'associationName' => 'ARD-UUTH',
                 'supportEmail' => 'info@arduuthvotes.org',

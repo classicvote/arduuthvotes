@@ -9,6 +9,7 @@ use App\Models\Election;
 use App\Models\ElectorEntry;
 use App\Models\User;
 use App\Services\MemberImportService;
+use App\Services\VoterRegisterImportService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\RedirectResponse;
@@ -32,6 +33,7 @@ class MembersController extends Controller
             'q' => ['nullable', 'string', 'max:100'],
             'eligibility' => ['nullable', Rule::in(['all', 'eligible', 'ineligible'])],
             'voting' => ['nullable', Rule::in(['all', 'voted', 'not_voted'])],
+            'category' => ['nullable', Rule::in(['all', 'none', ...array_keys(User::MEMBER_TYPES)])],
             'perPage' => ['nullable', 'integer', Rule::in([5, 10, 25, 50])],
         ]);
         $election = Election::query()->where('year', 2026)->first();
@@ -44,6 +46,13 @@ class MembersController extends Controller
                     $query->orWhereRaw("LOWER({$column}) LIKE ?", ['%'.$search.'%']);
                 }
             });
+        }
+
+        $category = $filters['category'] ?? 'all';
+        if ($category === 'none') {
+            $membersQuery->whereNull('member_type');
+        } elseif ($category !== 'all') {
+            $membersQuery->where('member_type', $category);
         }
 
         if (($filters['eligibility'] ?? 'all') === 'eligible') {
@@ -107,6 +116,9 @@ class MembersController extends Controller
                     'email' => $user->email,
                     'memberId' => $user->member_id,
                     'specialty' => $user->specialty,
+                    'memberType' => $user->member_type,
+                    'memberTypeLabel' => $user->memberTypeLabel(),
+                    'emailPending' => VoterRegisterImportService::isPlaceholderEmail($user->email),
                     'eligible' => (bool) $user->electorEntries->first()?->eligible,
                     'votingStatus' => $user->participations->contains(
                         fn ($participation): bool => $participation->status === 'submitted' && $participation->submitted_at !== null,
@@ -142,6 +154,7 @@ class MembersController extends Controller
                 'q' => $filters['q'] ?? '',
                 'eligibility' => $filters['eligibility'] ?? 'all',
                 'voting' => $filters['voting'] ?? 'all',
+                'category' => $category,
                 'perPage' => (int) ($filters['perPage'] ?? 10),
             ],
             'importPreview' => $request->session()->get('members_import_preview'),

@@ -6,6 +6,7 @@ use App\Http\Controllers\Admin\CandidatesController as AdminCandidatesController
 use App\Http\Controllers\Admin\DashboardController as AdminDashboardController;
 use App\Http\Controllers\Admin\ElectionSettingsController as AdminElectionSettingsController;
 use App\Http\Controllers\Admin\MembersController as AdminMembersController;
+use App\Http\Controllers\Admin\PositionsController as AdminPositionsController;
 use App\Http\Controllers\Admin\ResultsController as AdminResultsController;
 use App\Http\Controllers\Admin\SettingsAuditController as AdminSettingsAuditController;
 use App\Http\Controllers\Admin\SuperAdminOverviewController as AdminSuperAdminOverviewController;
@@ -14,7 +15,8 @@ use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\ResultsController;
 use App\Http\Controllers\SubmitBallotController;
 use App\Models\Election;
-use Illuminate\Database\Eloquent\Relations\HasMany;
+use App\Services\BallotDefinitionService;
+use App\Services\BallotStyleService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -44,6 +46,8 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::patch('/members/{user}', [AdminMembersController::class, 'update'])->name('members.update');
         Route::delete('/members/{user}', [AdminMembersController::class, 'destroy'])->name('members.destroy');
         Route::get('/positions', fn () => app(AdminDashboardController::class)->page('positions'))->name('positions');
+        Route::patch('/positions/{position}/inclusion', [AdminPositionsController::class, 'updateInclusion'])->name('positions.inclusion');
+        Route::patch('/positions/{position}/scope', [AdminPositionsController::class, 'updateScope'])->name('positions.scope');
         Route::get('/candidates', [AdminCandidatesController::class, 'index'])->name('candidates');
         Route::post('/candidates', [AdminCandidatesController::class, 'store'])->name('candidates.store');
         Route::delete('/candidates/{candidate}', [AdminCandidatesController::class, 'destroy'])->name('candidates.destroy');
@@ -58,6 +62,12 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::post('/election-settings/reset', [AdminElectionSettingsController::class, 'resetSchedule'])->name('election-settings.reset');
         Route::get('/participation', [AdminDashboardController::class, 'participation'])->name('participation');
         Route::get('/results', [AdminResultsController::class, 'index'])->name('results');
+        Route::get('/results/report.pdf', [AdminResultsController::class, 'pdf'])
+            ->middleware(['throttle:20,1,admin-reports', 'cache.headers:private;no_store;no_cache;must_revalidate'])
+            ->name('results.report.pdf');
+        Route::get('/results/report.xlsx', [AdminResultsController::class, 'excel'])
+            ->middleware(['throttle:20,1,admin-reports', 'cache.headers:private;no_store;no_cache;must_revalidate'])
+            ->name('results.report.excel');
         // Route::get('/voter-support', fn () => app(AdminDashboardController::class)->page('voter-support'))->name('voter-support');
         Route::get('/admin-access', fn () => app(AdminDashboardController::class)->page('admin-access'))->name('admin-access');
         Route::get('/settings-audit', fn () => app(AdminDashboardController::class)->page('settings-audit'))->name('settings-audit');
@@ -72,22 +82,22 @@ Route::prefix('admin')->name('admin.')->group(function () {
     });
 });
 
-$demoPositions = static fn () => Election::with([
-    'positions.candidates' => fn (HasMany $query) => $query->where('verified', true),
-])
-    ->where('year', 2026)
-    ->first()
-    ?->positions
-    ->map(fn ($position) => [
-        'id' => $position->id,
-        'name' => $position->name,
-        'candidates' => $position->candidates->map(fn ($candidate) => [
-            'id' => $candidate->id,
-            'name' => $candidate->name,
-            'specialty' => $candidate->specialty,
-            'photoUrl' => $candidate->photo_url,
-        ])->values(),
-    ])->values() ?? collect();
+$ballotForVoter = static function (Request $request): array {
+    $election = Election::query()->where('year', 2026)->first();
+    if (! $election) {
+        return ['version' => '', 'approvalRule' => null, 'positions' => []];
+    }
+
+    $definitions = app(BallotDefinitionService::class);
+    $styles = app(BallotStyleService::class);
+    $definition = $election->isAcceptingBallots()
+        ? $definitions->freezeForVoting($election)
+        : $definitions->forElection($election);
+
+    $allowedScopes = $styles->allowedScopes($styles->styleForUser($request->user()));
+
+    return $definitions->presentForVoter($definition, $allowedScopes);
+};
 
 $redirectCompletedVoter = static function (Request $request): ?RedirectResponse {
     $election = Election::query()->where('year', 2026)->first();
@@ -114,15 +124,15 @@ Route::get('/', function (Request $request) {
 });
 
 Route::post('/account/start', [PasswordResetController::class, 'beginSignIn'])
-    ->middleware(['throttle:10,1,account-start', 'election.window', 'user.audit'])
+    ->middleware(['throttle:voter-sign-in', 'election.window', 'user.audit'])
     ->name('account.start');
 Route::get('/login', [AuthController::class, 'create'])->middleware('election.window')->name('login');
 Route::post('/login', [AuthController::class, 'login'])
-    ->middleware(['throttle:10,1,voter-login', 'election.window', 'user.audit'])
+    ->middleware(['throttle:voter-sign-in', 'election.window', 'user.audit'])
     ->name('login.submit');
 Route::get('/login/verify-code', [AuthController::class, 'showLoginCode'])->middleware('election.window')->name('login.code');
 Route::post('/login/verify-code', [AuthController::class, 'verifyLoginCode'])
-    ->middleware(['throttle:5,1,login-code', 'election.window', 'user.audit'])
+    ->middleware(['throttle:voter-login-code', 'election.window', 'user.audit'])
     ->name('login.code.verify');
 Route::post('/logout', [AuthController::class, 'logout'])->middleware(['auth', 'user.audit'])->name('logout');
 Route::get('/recover', [PasswordResetController::class, 'createRequest'])
@@ -184,7 +194,7 @@ Route::post('/election-rules/accept', function (Request $request) use ($redirect
     return redirect('/ballot');
 })->middleware(['election.window', 'auth', 'user.audit', 'cache.headers:private;no_store;no_cache;must_revalidate'])
     ->name('election-rules.accept');
-Route::get('/ballot', function (Request $request) use ($demoPositions, $redirectCompletedVoter) {
+Route::get('/ballot', function (Request $request) use ($ballotForVoter, $redirectCompletedVoter) {
     if ($redirect = $redirectCompletedVoter($request)) {
         return $redirect;
     }
@@ -197,9 +207,9 @@ Route::get('/ballot', function (Request $request) use ($demoPositions, $redirect
         return redirect('/election-rules');
     }
 
-    return Inertia::render('election/Ballot', ['positions' => $demoPositions()]);
+    return Inertia::render('election/Ballot', ['ballot' => $ballotForVoter($request)]);
 })->middleware(['election.window', 'auth', 'cache.headers:private;no_store;no_cache;must_revalidate']);
-Route::get('/review', function (Request $request) use ($demoPositions, $redirectCompletedVoter) {
+Route::get('/review', function (Request $request) use ($ballotForVoter, $redirectCompletedVoter) {
     if ($redirect = $redirectCompletedVoter($request)) {
         return $redirect;
     }
@@ -212,7 +222,7 @@ Route::get('/review', function (Request $request) use ($demoPositions, $redirect
         return redirect('/election-rules');
     }
 
-    return Inertia::render('election/Review', ['positions' => $demoPositions()]);
+    return Inertia::render('election/Review', ['ballot' => $ballotForVoter($request)]);
 })->middleware(['election.window', 'auth', 'cache.headers:private;no_store;no_cache;must_revalidate']);
 Route::get('/success', function (Request $request) {
     $election = Election::query()->where('year', 2026)->first();

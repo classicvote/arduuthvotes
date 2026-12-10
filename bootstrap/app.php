@@ -8,6 +8,7 @@ use App\Http\Middleware\RedirectToCanonicalHost;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\Request;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -27,6 +28,27 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        /*
+         * Show sign-in rate limits as a form message ("please wait") rather than
+         * a bare 429 error page. JSON clients still receive the 429 response.
+         */
+        $exceptions->render(function (ThrottleRequestsException $exception, Request $request) {
+            if ($request->expectsJson() || $request->isMethod('GET')) {
+                return null;
+            }
+
+            $seconds = max(1, (int) ($exception->getHeaders()['Retry-After'] ?? 60));
+            $field = match (true) {
+                $request->has('code') => 'code',
+                $request->has('username') => 'username',
+                default => 'email',
+            };
+
+            return back()
+                ->withInput($request->except(['password', 'password_confirmation', 'code']))
+                ->withErrors([$field => "Too many attempts. Please wait {$seconds} ".($seconds === 1 ? 'second' : 'seconds').' and try again.']);
+        });
+
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );

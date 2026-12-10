@@ -5,6 +5,7 @@ export type CandidateStandingStatus = 'leading' | 'trailing' | 'tied' | 'awaitin
 export type CandidateStanding = {
     id: string;
     name: string;
+    specialty?: string | null;
     photoUrl: string | null;
     votes: number;
     percentage: number;
@@ -13,11 +14,26 @@ export type CandidateStanding = {
     rank: number;
 };
 
+export type ApprovalStanding = {
+    candidate: { id: string; name: string; specialty: string | null; photoUrl?: string | null };
+    yesVotes: number;
+    noVotes: number;
+    yesPercentage: number;
+    noPercentage: number;
+    yesLabel: string;
+    noLabel: string;
+};
+
 export type PositionStanding = {
     id: string;
     name: string;
+    method: 'candidate_selection' | 'approval_vote';
     validVotes: number;
     voidVotes: number;
+    /** Null while standings are provisional: no final decision is shown before the poll closes. */
+    outcome: string | null;
+    outcomeLabel: string | null;
+    approval: ApprovalStanding | null;
     candidates: CandidateStanding[];
 };
 

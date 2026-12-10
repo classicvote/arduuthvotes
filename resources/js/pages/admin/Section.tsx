@@ -9,6 +9,8 @@ import AdminLayout from '../../layouts/AdminLayout';
 import CandidatePortrait from '../../components/election/CandidatePortrait';
 import { appPath } from '../../utils/appPath';
 import { optimizeImage } from '../../utils/optimizeImage';
+import ResultsBoard from '../../components/election/results/ResultsBoard';
+import type { ElectionResultsSummary } from '../../components/election/results/types';
 
 type ParticipationRow = {
     id: number;
@@ -51,6 +53,7 @@ type ElectionInfo = {
     timezone?: string;
     suspended?: boolean;
     showCountdown?: boolean;
+    publishedAt?: string | null;
 } | null;
 
 type ElectionSettingsData = {
@@ -73,6 +76,11 @@ type ElectionSettingsData = {
     serverNow: string;
     emailVerificationConfigured: boolean;
     passwordChangeRequired: boolean;
+    approvalRule: string | null;
+    approvalRuleOptions: { value: string; label: string; description: string }[];
+    approvalPositions: string[];
+    approvalRuleLocked: boolean;
+    readinessIssues: string[];
 };
 
 type SettingsAuditData = {
@@ -118,6 +126,8 @@ type CandidatePositionOption = {
 type CandidatePreviewPosition = {
     id: string;
     name: string;
+    included?: boolean;
+    method?: 'candidate_selection' | 'approval_vote' | 'unresolved';
     candidates: Pick<CandidateData, 'id' | 'name' | 'specialty' | 'photoUrl'>[];
 };
 
@@ -125,30 +135,6 @@ type CandidateMetrics = {
     total: number;
     approved: number;
     pending: number;
-};
-
-type ResultsPosition = {
-    id: string;
-    name: string;
-    candidates: Pick<CandidateData, 'id' | 'name' | 'specialty' | 'photoUrl'>[];
-};
-
-type PositionTally = {
-    votes: Record<string, number>;
-    valid: number;
-    void: number;
-};
-
-type ElectionResultsData = {
-    positions: ResultsPosition[];
-    closesAt: string | null;
-    metrics: {
-        membersEnrolled: number;
-        eligibleVoters: number;
-        ballotsCast: number;
-        turnout: number;
-    };
-    tallies: Record<string, PositionTally>;
 };
 
 type AdminAccessRecord = {
@@ -189,8 +175,10 @@ type Props = {
     candidateMetrics?: CandidateMetrics;
     canManageCandidates?: boolean;
     candidateDetailsLocked?: boolean;
-    resultsData?: ElectionResultsData | null;
+    resultsData?: ElectionResultsSummary | null;
     resultsReady?: boolean;
+    reportsAvailable?: boolean;
+    positionsManagement?: PositionsManagement;
     settingsAudit?: SettingsAuditData | null;
     auditEvents?: AuditEventData[];
     refreshIntervalSeconds?: number;
@@ -202,6 +190,13 @@ type PositionRow = {
     display_order: number;
     candidates_count: number;
     approved_candidates_count: number;
+    included: boolean;
+    voting_scope?: string;
+};
+
+type PositionsManagement = {
+    canManage: boolean;
+    locked: boolean;
 };
 
 export default function Section({
@@ -223,6 +218,8 @@ export default function Section({
     candidateDetailsLocked,
     resultsData,
     resultsReady,
+    reportsAvailable,
+    positionsManagement,
     settingsAudit,
     auditEvents = [],
     refreshIntervalSeconds,
@@ -242,7 +239,15 @@ export default function Section({
     }
 
     if (section === 'positions') {
-        return <PositionsSection section={section} rows={rows} election={election} admin={admin} />;
+        return (
+            <PositionsSection
+                section={section}
+                rows={rows}
+                election={election}
+                admin={admin}
+                management={positionsManagement ?? { canManage: false, locked: true }}
+            />
+        );
     }
 
     if (section === 'election-settings' && electionSettings) {
@@ -256,6 +261,7 @@ export default function Section({
                 election={election}
                 resultsData={resultsData ?? null}
                 resultsReady={Boolean(resultsReady)}
+                reportsAvailable={Boolean(reportsAvailable)}
             />
         );
     }
@@ -1232,8 +1238,19 @@ function BallotPreviewModal({
                 </div>
                 <div className="candidate-preview-list">
                     {positions.map((position) => (
-                        <section className="candidate-preview-position" key={position.id}>
-                            <h3>{position.name}</h3>
+                        <section className={`candidate-preview-position ${position.included === false ? 'is-excluded' : ''}`} key={position.id}>
+                            <h3>
+                                {position.name}
+                                <span className="candidate-preview-method">
+                                    {position.included === false
+                                        ? 'Excluded from ballot'
+                                        : position.method === 'approval_vote'
+                                            ? 'Yes / No approval'
+                                            : position.method === 'candidate_selection'
+                                                ? 'Choose one'
+                                                : 'Needs an approved candidate'}
+                                </span>
+                            </h3>
                             {position.candidates.length > 0 ? (
                                 <div>
                                     {position.candidates.map((candidate) => (
@@ -1269,15 +1286,17 @@ function AdminResultsSection({
     election,
     resultsData,
     resultsReady,
+    reportsAvailable,
 }: {
     section: string;
     election: ElectionInfo | undefined;
-    resultsData: ElectionResultsData | null;
+    resultsData: ElectionResultsSummary | null;
     resultsReady: boolean;
+    reportsAvailable: boolean;
 }) {
     const { start, stop } = usePoll(
         5_000,
-        { only: ['resultsReady', 'resultsData', 'election'] },
+        { only: ['resultsReady', 'resultsData', 'reportsAvailable', 'election'] },
         { autoStart: false, keepAlive: true },
     );
 
@@ -1320,6 +1339,7 @@ function AdminResultsSection({
                 : election?.status === 'open'
                     ? 'Poll open'
                     : 'Election not scheduled';
+    const integrityFailed = resultsData !== null && !resultsData.integrity.passed;
 
     return (
         <AdminLayout section={section}>
@@ -1357,82 +1377,36 @@ function AdminResultsSection({
                         icon={<BriefcaseBusiness aria-hidden="true" />}
                         label="Ballots cast"
                         value={resultsData?.metrics.ballotsCast}
+                        detail={resultsData ? `${resultsData.metrics.notVoted.toLocaleString()} did not vote` : undefined}
                     />
                     <ResultsMetric
                         icon={<Activity aria-hidden="true" />}
                         label="Turnout"
-                        value={resultsData ? `${formatResultsNumber(resultsData.metrics.turnout)}%` : undefined}
+                        value={resultsData?.metrics.turnoutLabel}
                         detail={resultsData ? 'of eligible voters' : undefined}
                     />
                 </div>
 
-                {resultsReady ? (
+                {resultsReady && election?.publishedAt && !integrityFailed ? (
                     <div className="results-release-banner">
                         <ShieldCheck aria-hidden="true" />
-                        <span>Results are published automatically at poll close.</span>
+                        <span>Results published automatically at poll close.</span>
                     </div>
-                ) : (
+                ) : !resultsReady ? (
                     <div className="results-release-banner is-pending" role="status">
                         <LockKeyhole aria-hidden="true" />
                         <span>Vote totals remain hidden. Results will be published automatically when the poll closes.</span>
                     </div>
-                )}
+                ) : null}
 
                 <section className="results-position-section" id="admin-results-by-position" aria-labelledby="admin-results-position-title">
                     <div className="results-section-heading">
                         <div>
                             <h3 id="admin-results-position-title">Results by position</h3>
-                            <p>Percentages are calculated from valid votes; void votes are shown separately.</p>
                         </div>
                     </div>
-                    {resultsReady && resultsData?.positions.length ? (
-                        <div className="admin-results-grid">
-                            {resultsData.positions.map((position) => {
-                                const tally = resultsData.tallies[position.id] ?? { votes: {}, valid: 0, void: 0 };
-                                const candidateVotes = position.candidates.map((candidate) => tally.votes[candidate.id] ?? 0);
-                                const maxVotes = Math.max(...candidateVotes, 0);
-                                const leaders = candidateVotes.filter((votes) => votes === maxVotes).length;
-                                const isTie = maxVotes > 0 && leaders > 1;
-
-                                return (
-                                    <article className="admin-result-card" key={position.id}>
-                                        <h4>{position.name}</h4>
-                                        <div className="admin-result-candidates">
-                                            {position.candidates.map((candidate) => {
-                                                const votes = tally.votes[candidate.id] ?? 0;
-                                                const winner = !isTie && maxVotes > 0 && votes === maxVotes;
-                                                const tied = isTie && votes === maxVotes;
-                                                const share = tally.valid > 0 ? Math.round((votes / tally.valid) * 100) : 0;
-
-                                                return (
-                                                    <div className={`admin-result-candidate ${winner ? 'is-winner' : ''}`} key={candidate.id}>
-                                                        <CandidatePortrait
-                                                            name={candidate.name}
-                                                            photoUrl={candidate.photoUrl}
-                                                            className="admin-result-portrait"
-                                                        />
-                                                        <div className="admin-result-candidate-copy">
-                                                            <strong>{candidate.name}</strong>
-                                                            <span>{candidate.specialty || 'Specialty not specified'}</span>
-                                                            <b>{votes.toLocaleString()} {votes === 1 ? 'vote' : 'votes'} · {share}%</b>
-                                                        </div>
-                                                        {winner && <span className="admin-result-winner"><Trophy aria-hidden="true" /> Winner</span>}
-                                                        {tied && <span className="admin-result-tie">Tie</span>}
-                                                    </div>
-                                                );
-                                            })}
-                                            {position.candidates.length === 0 && (
-                                                <p className="admin-results-empty">No approved candidates were on the ballot for this position.</p>
-                                            )}
-                                        </div>
-                                        <dl className="admin-result-totals">
-                                            <div><dt>Valid votes</dt><dd>{tally.valid.toLocaleString()}</dd></div>
-                                            <div><dt>Void votes</dt><dd>{tally.void.toLocaleString()}</dd></div>
-                                        </dl>
-                                    </article>
-                                );
-                            })}
-                        </div>
+                    {resultsReady && resultsData && (resultsData.positions.length > 0 || integrityFailed) ? (
+                        <ResultsBoard results={resultsData} />
                     ) : resultsReady ? (
                         <div className="admin-results-empty-panel">
                             <BriefcaseBusiness aria-hidden="true" />
@@ -1451,40 +1425,56 @@ function AdminResultsSection({
                 <section className="admin-card results-reports-card" aria-labelledby="admin-results-reports-title">
                     <div className="results-reports-copy">
                         <h3 id="admin-results-reports-title">Reports</h3>
-                        <p>Election summary and results by position.</p>
+                        <p>Election summary, contested positions, approval positions and reconciliation.</p>
                         <a href="#admin-results-by-position">View published results <ChevronRight aria-hidden="true" /></a>
                     </div>
                     <div className="results-report-actions">
-                        <button
+                        <ReportDownload
+                            available={reportsAvailable}
+                            href={appPath('/admin/results/report.pdf')}
                             className="results-report-pdf"
-                            type="button"
-                            onClick={() => window.print()}
-                            disabled={!resultsReady}
-                        >
-                            <FileText aria-hidden="true" />
-                            <Download aria-hidden="true" />
-                            PDF report
-                        </button>
-                        <button
+                            icon={<FileText aria-hidden="true" />}
+                            label="PDF report"
+                        />
+                        <ReportDownload
+                            available={reportsAvailable}
+                            href={appPath('/admin/results/report.xlsx')}
                             className="results-report-excel"
-                            type="button"
-                            onClick={() => resultsData && downloadElectionResultsCsv(resultsData)}
-                            disabled={!resultsData}
-                        >
-                            <FileSpreadsheet aria-hidden="true" />
-                            <Download aria-hidden="true" />
-                            Excel report
-                        </button>
+                            icon={<FileSpreadsheet aria-hidden="true" />}
+                            label="Excel report"
+                        />
                     </div>
                 </section>
-                {!resultsReady && (
+                {!reportsAvailable && (
                     <p className="results-reports-note">
                         <LockKeyhole aria-hidden="true" />
-                        Reports can be downloaded after the poll closes and results are published.
+                        {integrityFailed
+                            ? 'Reports are unavailable because the results integrity check did not pass.'
+                            : 'Reports can be downloaded after the poll closes and results are published.'}
                     </p>
                 )}
             </div>
         </AdminLayout>
+    );
+}
+
+function ReportDownload({ available, href, className, icon, label }: { available: boolean; href: string; className: string; icon: ReactNode; label: string }) {
+    if (!available) {
+        return (
+            <span className={`${className} is-disabled`} aria-disabled="true">
+                {icon}
+                <Download aria-hidden="true" />
+                {label}
+            </span>
+        );
+    }
+
+    return (
+        <a className={className} href={href}>
+            {icon}
+            <Download aria-hidden="true" />
+            {label}
+        </a>
     );
 }
 
@@ -1509,69 +1499,6 @@ function ResultsMetric({
             </div>
         </div>
     );
-}
-
-function formatResultsNumber(value: number): string {
-    return Number.isInteger(value) ? String(value) : value.toFixed(1);
-}
-
-function downloadElectionResultsCsv(resultsData: ElectionResultsData): void {
-    const rows: (string | number)[][] = [
-        ['Election results summary'],
-        ['Members enrolled', resultsData.metrics.membersEnrolled],
-        ['Eligible voters', resultsData.metrics.eligibleVoters],
-        ['Ballots cast', resultsData.metrics.ballotsCast],
-        ['Turnout', `${formatResultsNumber(resultsData.metrics.turnout)}%`],
-        [],
-        ['Position', 'Candidate', 'Specialty', 'Votes', 'Share of valid votes', 'Outcome', 'Valid votes', 'Void votes'],
-    ];
-
-    for (const position of resultsData.positions) {
-        const tally = resultsData.tallies[position.id] ?? { votes: {}, valid: 0, void: 0 };
-        const candidateVotes = position.candidates.map((candidate) => tally.votes[candidate.id] ?? 0);
-        const maxVotes = Math.max(...candidateVotes, 0);
-        const isTie = maxVotes > 0 && candidateVotes.filter((votes) => votes === maxVotes).length > 1;
-
-        if (position.candidates.length === 0) {
-            rows.push([position.name, '', '', 0, 0, 'No candidates', tally.valid, tally.void]);
-            continue;
-        }
-
-        for (const candidate of position.candidates) {
-            const votes = tally.votes[candidate.id] ?? 0;
-            const outcome = maxVotes > 0 && votes === maxVotes
-                ? (isTie ? 'Tie' : 'Winner')
-                : '';
-
-            rows.push([
-                position.name,
-                candidate.name,
-                candidate.specialty ?? '',
-                votes,
-                tally.valid > 0 ? `${Math.round(votes / tally.valid * 100)}%` : '0%',
-                outcome,
-                tally.valid,
-                tally.void,
-            ]);
-        }
-    }
-
-    const csv = `\uFEFF${rows.map((row) => row.map(escapeCsvCell).join(',')).join('\r\n')}`;
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-    const downloadLink = document.createElement('a');
-    downloadLink.href = url;
-    downloadLink.download = 'election-results.csv';
-    document.body.appendChild(downloadLink);
-    downloadLink.click();
-    downloadLink.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-function escapeCsvCell(value: string | number): string {
-    const text = String(value);
-    const safeText = /^[\s]*[=+\-@]/.test(text) ? `'${text}` : text;
-
-    return `"${safeText.replace(/"/g, '""')}"`;
 }
 
 const adminRoles: { value: AdminRole; label: string }[] = [
@@ -2314,6 +2241,7 @@ function ElectionSettingsSection({ section, settings }: { section: string; setti
         close_date: settings.closeDate,
         close_time: settings.closeTime,
         show_countdown: settings.showCountdown,
+        approval_rule: settings.approvalRule ?? '',
     });
     const [notice, setNotice] = useState('');
     const [settingsError, setSettingsError] = useState('');
@@ -2448,6 +2376,15 @@ function ElectionSettingsSection({ section, settings }: { section: string; setti
             )}
             {settingsError && <p className="election-settings-error" role="alert">{settingsError}</p>}
             {notice && <p className="election-settings-success" role="status">{notice}</p>}
+            {canEdit && settings.readinessIssues.length > 0 && (
+                <div className="election-settings-message is-readiness" role="status">
+                    <strong>Before the poll can be scheduled:</strong>
+                    <ul>
+                        {settings.readinessIssues.map((issue) => <li key={issue}>{issue}</li>)}
+                    </ul>
+                    <Link href={appPath('/admin/positions')}>Review positions <ChevronRight aria-hidden="true" /></Link>
+                </div>
+            )}
 
             <form ref={scheduleForm} className="election-settings-form" onSubmit={saveDraft}>
                 <div className="election-settings-grid">
@@ -2600,6 +2537,45 @@ function ElectionSettingsSection({ section, settings }: { section: string; setti
                             <CalendarDays aria-hidden="true" />
                             <span>{formatSettingsDateTime(form.data.close_date, form.data.close_time, form.data.timezone)}</span>
                         </div>
+                    </section>
+
+                    <section className="admin-card election-settings-approval" aria-labelledby="approval-rule-title">
+                        <div className="election-settings-card-title">
+                            <h3 id="approval-rule-title">Single-candidate approval</h3>
+                            <span>{settings.approvalRule ? 'Confirmed' : 'Not confirmed'}</span>
+                        </div>
+                        <p>
+                            {settings.approvalPositions.length > 0
+                                ? `${settings.approvalPositions.join(', ')} ${settings.approvalPositions.length === 1 ? 'has' : 'have'} one approved candidate, so voters will vote Yes or No.`
+                                : 'Where a position has only one approved candidate, voters vote Yes or No. No position needs this at the moment.'}
+                        </p>
+                        {settings.approvalRule ? (
+                            <div className="election-settings-release-rule">
+                                <ShieldCheck aria-hidden="true" />
+                                <strong>{settings.approvalRuleOptions.find((option) => option.value === settings.approvalRule)?.label ?? settings.approvalRule}</strong>
+                            </div>
+                        ) : (
+                            settings.approvalRuleOptions.map((option) => (
+                                <label key={option.value} className={`election-approval-option ${!canEdit || settings.approvalRuleLocked || form.processing ? 'is-disabled' : ''}`}>
+                                    <input
+                                        type="checkbox"
+                                        checked={form.data.approval_rule === option.value}
+                                        disabled={!canEdit || settings.approvalRuleLocked || form.processing}
+                                        onChange={(event) => form.setData('approval_rule', event.currentTarget.checked ? option.value : '')}
+                                    />
+                                    <span>
+                                        <strong>Confirm rule: {option.label}</strong>
+                                        <small>{option.description} Ties and results at exactly 50% are not approved.</small>
+                                    </span>
+                                </label>
+                            ))
+                        )}
+                        <p className="election-settings-help">
+                            {settings.approvalRule
+                                ? 'The confirmed rule is fixed once voting starts. Abstentions are not counted as Yes or No.'
+                                : 'Confirm the rule before scheduling if any position has a single candidate. It is saved with the draft or schedule.'}
+                        </p>
+                        {form.errors.approval_rule && <small className="election-settings-field-error" role="alert">{form.errors.approval_rule}</small>}
                     </section>
 
                     <section className="admin-card election-settings-summary" aria-labelledby="included-in-ballot-title">
@@ -3367,14 +3343,41 @@ function PositionsSection({
     rows,
     election,
     admin,
+    management,
 }: {
     section: string;
     rows: unknown[];
     election?: ElectionInfo;
     admin?: { role?: string } | null;
+    management: PositionsManagement;
 }) {
     const positions = rows.filter(isPositionRow).sort((left, right) => left.display_order - right.display_order);
-    const approvedCandidates = positions.reduce((total, position) => total + position.approved_candidates_count, 0);
+    const includedPositions = positions.filter((position) => position.included);
+    const approvedCandidates = includedPositions.reduce((total, position) => total + position.approved_candidates_count, 0);
+    const emptyIncludedPositions = includedPositions.filter((position) => position.approved_candidates_count === 0);
+    const [inclusionProcessingId, setInclusionProcessingId] = useState<string | null>(null);
+    const [inclusionError, setInclusionError] = useState('');
+    const canToggleInclusion = management.canManage && !management.locked;
+    const toggleInclusion = (position: PositionRow) => {
+        setInclusionError('');
+        setInclusionProcessingId(position.id);
+        router.patch(appPath(`/admin/positions/${position.id}/inclusion`), { included: !position.included }, {
+            preserveScroll: true,
+            onError: (errors) => setInclusionError(errors.included ?? errors.position ?? 'The position could not be updated.'),
+            onFinish: () => setInclusionProcessingId(null),
+        });
+    };
+    const [scopeProcessingId, setScopeProcessingId] = useState<string | null>(null);
+    const toggleScope = (position: PositionRow) => {
+        setInclusionError('');
+        setScopeProcessingId(position.id);
+        const nextScope = (position.voting_scope ?? 'general') === 'house_officers_only' ? 'general' : 'house_officers_only';
+        router.patch(appPath(`/admin/positions/${position.id}/scope`), { voting_scope: nextScope }, {
+            preserveScroll: true,
+            onError: (errors) => setInclusionError(errors.voting_scope ?? errors.position ?? 'The position could not be updated.'),
+            onFinish: () => setScopeProcessingId(null),
+        });
+    };
     const totalCandidates = positions.reduce((total, position) => total + position.candidates_count, 0);
     const pendingCandidates = totalCandidates - approvedCandidates;
     const [search, setSearch] = useState('');
@@ -3382,7 +3385,7 @@ function PositionsSection({
     const [sortOrder, setSortOrder] = useState('ballot');
     const [expandedPositionId, setExpandedPositionId] = useState<string | null>(null);
     const [mobilePage, setMobilePage] = useState(1);
-    const positionsLocked = election?.lifecycle === 'open' || election?.lifecycle === 'closed';
+    const positionsLocked = management.locked || election?.lifecycle === 'open' || election?.lifecycle === 'closed';
     const electionStage = election?.status === 'scheduled'
         ? { label: 'Poll scheduled', className: 'is-draft' }
         : election?.status === 'open'
@@ -3461,6 +3464,17 @@ function PositionsSection({
                     <span className="positions-count">{positions.length} {positions.length === 1 ? 'position' : 'positions'}</span>
                 </div>
 
+                {inclusionError && <p className="positions-inclusion-error" role="alert">{inclusionError}</p>}
+                {emptyIncludedPositions.length > 0 && (
+                    <p className="positions-readiness-warning" role="status">
+                        <Info aria-hidden="true" />
+                        <span>
+                            {emptyIncludedPositions.map((position) => position.name).join(', ')} {emptyIncludedPositions.length === 1 ? 'has' : 'have'} no approved candidate.
+                            {' '}Approve a candidate or exclude the position before the election can be scheduled.
+                        </span>
+                    </p>
+                )}
+
                 <div className="positions-filters">
                     <label className="positions-search">
                         <Search aria-hidden="true" />
@@ -3521,6 +3535,7 @@ function PositionsSection({
                                         <th scope="col">Position</th>
                                         <th scope="col">Candidates</th>
                                         <th scope="col">Approved</th>
+                                        <th scope="col">Voting method</th>
                                         <th scope="col">Status</th>
                                         <th scope="col">Details</th>
                                     </tr>
@@ -3537,21 +3552,38 @@ function PositionsSection({
                                                     <th scope="row" className="positions-name">{position.name}</th>
                                                     <td>{position.candidates_count}</td>
                                                     <td>{position.approved_candidates_count}</td>
+                                                    <td><span className="positions-method">{votingMethodLabel(position)}</span></td>
                                                     <td><span className={`positions-status ${status.className}`}>{status.label}</span></td>
                                                     <td>
-                                                        <button
-                                                            type="button"
-                                                            className="positions-edit-link"
-                                                            aria-expanded={isExpanded}
-                                                            onClick={() => setExpandedPositionId(isExpanded ? null : position.id)}
-                                                        >
-                                                            {isExpanded ? 'Hide details' : 'View details'}
-                                                        </button>
+                                                        <div className="positions-row-actions">
+                                                            <button
+                                                                type="button"
+                                                                className="positions-edit-link"
+                                                                aria-expanded={isExpanded}
+                                                                onClick={() => setExpandedPositionId(isExpanded ? null : position.id)}
+                                                            >
+                                                                {isExpanded ? 'Hide details' : 'View details'}
+                                                            </button>
+                                                            {canToggleInclusion && (
+                                                                <PositionInclusionButton
+                                                                    position={position}
+                                                                    processing={inclusionProcessingId === position.id}
+                                                                    onToggle={() => toggleInclusion(position)}
+                                                                />
+                                                            )}
+                                                            {canToggleInclusion && position.included && (
+                                                                <PositionScopeButton
+                                                                    position={position}
+                                                                    processing={scopeProcessingId === position.id}
+                                                                    onToggle={() => toggleScope(position)}
+                                                                />
+                                                            )}
+                                                        </div>
                                                     </td>
                                                 </tr>
                                                 {isExpanded && (
                                                     <tr className="positions-details-row">
-                                                        <td colSpan={6}><PositionDetails position={position} /></td>
+                                                        <td colSpan={7}><PositionDetails position={position} /></td>
                                                     </tr>
                                                 )}
                                             </Fragment>
@@ -3577,8 +3609,12 @@ function PositionsSection({
                                             <span className={`positions-status ${status.className}`}>{status.label}</span>
                                         </div>
                                         <div className="positions-mobile-card-meta">
-                                            <span>Ballot rule</span>
-                                            <strong>Choose one</strong>
+                                            <span>Voting method</span>
+                                            <strong>{votingMethodLabel(position)}</strong>
+                                        </div>
+                                        <div className="positions-mobile-card-meta">
+                                            <span>Who votes</span>
+                                            <strong>{votingScopeLabel(position)}</strong>
                                         </div>
                                         <button
                                             type="button"
@@ -3588,6 +3624,20 @@ function PositionsSection({
                                         >
                                             {isExpanded ? 'Hide details' : 'View details'}
                                         </button>
+                                        {canToggleInclusion && (
+                                            <PositionInclusionButton
+                                                position={position}
+                                                processing={inclusionProcessingId === position.id}
+                                                onToggle={() => toggleInclusion(position)}
+                                            />
+                                        )}
+                                        {canToggleInclusion && position.included && (
+                                            <PositionScopeButton
+                                                position={position}
+                                                processing={scopeProcessingId === position.id}
+                                                onToggle={() => toggleScope(position)}
+                                            />
+                                        )}
                                         {isExpanded && <PositionDetails position={position} />}
                                     </article>
                                 );
@@ -3646,7 +3696,8 @@ function PositionsSection({
                             <div>
                                 <strong>Included in ballot</strong>
                                 <span>
-                                    {positions.length} {positions.length === 1 ? 'position' : 'positions'} · {approvedCandidates} approved {approvedCandidates === 1 ? 'candidate' : 'candidates'}
+                                    {includedPositions.length} {includedPositions.length === 1 ? 'position' : 'positions'} · {approvedCandidates} approved {approvedCandidates === 1 ? 'candidate' : 'candidates'}
+                                    {positions.length > includedPositions.length && ` · ${positions.length - includedPositions.length} excluded`}
                                 </span>
                             </div>
                         </div>
@@ -3667,7 +3718,11 @@ function PositionsSection({
                         <h3 id="positions-rules-title">Ballot rules</h3>
                         <div className="positions-rule">
                             <ShieldCheck aria-hidden="true" />
-                            <span>Voters choose one candidate for each position.</span>
+                            <span>Voters choose one candidate where two or more are approved.</span>
+                        </div>
+                        <div className="positions-rule">
+                            <Check aria-hidden="true" />
+                            <span>Where only one candidate is approved, voters vote Yes or No, or abstain.</span>
                         </div>
                         <div className="positions-rule">
                             <LockKeyhole aria-hidden="true" />
@@ -3686,7 +3741,9 @@ function PositionsSection({
                     <span>
                         {positionsLocked
                             ? 'Position names and ballot order cannot change after voting starts.'
-                            : 'Position details are read-only here; position management is not yet available.'}
+                            : canToggleInclusion
+                                ? 'Positions can be included or excluded until voting starts. Names and ballot order are read-only here.'
+                                : 'Position details are read-only here.'}
                     </span>
                 </div>
             </div>
@@ -3701,7 +3758,7 @@ function PositionDetails({ position }: { position: PositionRow }) {
             <div><span>Ballot order</span><strong>{position.display_order}</strong></div>
             <div><span>Candidates</span><strong>{position.candidates_count}</strong></div>
             <div><span>Approved candidates</span><strong>{position.approved_candidates_count}</strong></div>
-            <div><span>Selection rule</span><strong>Choose one</strong></div>
+            <div><span>Voting method</span><strong>{votingMethodLabel(position)}</strong></div>
             <p><Info aria-hidden="true" /> Position names and ballot order are read-only in this view.</p>
         </div>
     );
@@ -3716,7 +3773,59 @@ function PositionMetric({ icon, label, value }: { icon: React.ReactNode; label: 
     );
 }
 
+function votingMethodLabel(position: PositionRow): string {
+    if (!position.included) {
+        return 'Excluded from ballot';
+    }
+
+    if (position.approved_candidates_count >= 2) {
+        return 'Choose one candidate';
+    }
+
+    return position.approved_candidates_count === 1 ? 'Yes / No approval' : 'Needs an approved candidate';
+}
+
+function votingScopeLabel(position: PositionRow): string {
+    return (position.voting_scope ?? 'general') === 'house_officers_only' ? 'House Officers only' : 'All members';
+}
+
+function PositionScopeButton({ position, processing, onToggle }: { position: PositionRow; processing: boolean; onToggle: () => void }) {
+    const houseOfficersOnly = (position.voting_scope ?? 'general') === 'house_officers_only';
+
+    return (
+        <button
+            type="button"
+            className={`positions-scope-button ${houseOfficersOnly ? 'is-restricted' : 'is-general'}`}
+            onClick={onToggle}
+            disabled={processing}
+            aria-label={houseOfficersOnly
+                ? `Open ${position.name} to all members`
+                : `Restrict ${position.name} to House Officers only`}
+        >
+            {processing ? 'Saving…' : houseOfficersOnly ? 'House Officers only' : 'All members'}
+        </button>
+    );
+}
+
+function PositionInclusionButton({ position, processing, onToggle }: { position: PositionRow; processing: boolean; onToggle: () => void }) {
+    return (
+        <button
+            type="button"
+            className={`positions-inclusion-button ${position.included ? 'is-included' : 'is-excluded'}`}
+            onClick={onToggle}
+            disabled={processing}
+            aria-label={`${position.included ? 'Exclude' : 'Include'} ${position.name} ${position.included ? 'from' : 'on'} the ballot`}
+        >
+            {processing ? 'Saving…' : position.included ? 'Exclude' : 'Include'}
+        </button>
+    );
+}
+
 function positionStatus(position: PositionRow): { label: string; className: string } {
+    if (!position.included) {
+        return { label: 'Excluded', className: 'is-empty' };
+    }
+
     if (position.candidates_count === 0) {
         return { label: 'No candidates', className: 'is-empty' };
     }
@@ -3743,7 +3852,8 @@ function isPositionRow(row: unknown): row is PositionRow {
         && typeof position.name === 'string'
         && typeof position.display_order === 'number'
         && typeof position.candidates_count === 'number'
-        && typeof position.approved_candidates_count === 'number';
+        && typeof position.approved_candidates_count === 'number'
+        && typeof position.included === 'boolean';
 }
 
 function DataList({ rows }: { rows: unknown[] }) {
