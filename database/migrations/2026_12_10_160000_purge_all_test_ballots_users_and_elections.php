@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
@@ -12,6 +13,8 @@ return new class extends Migration
      */
     public function up(): void
     {
+        Schema::disableForeignKeyConstraints();
+
         // 1. Delete all result snapshots, ballot envelopes, participations, elector entries
         DB::table('result_snapshots')->delete();
         DB::table('ballot_envelopes')->delete();
@@ -25,7 +28,7 @@ return new class extends Migration
 
         // 3. Delete password reset events, temp links, audit events
         DB::table('password_reset_events')->delete();
-        if (DB::getSchemaBuilder()->hasTable('test_user_temp_table')) {
+        if (Schema::hasTable('test_user_temp_table')) {
             DB::table('test_user_temp_table')->delete();
         }
 
@@ -59,6 +62,8 @@ return new class extends Migration
             ->orWhereIn('email', $emails)
             ->orWhere('email', 'like', '%@josephineslegacy.com%')
             ->delete();
+
+        Schema::enableForeignKeyConstraints();
     }
 
     /**
