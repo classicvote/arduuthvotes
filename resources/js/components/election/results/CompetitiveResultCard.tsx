@@ -17,7 +17,6 @@ export default function CompetitiveResultCard({ position }: { position: ResultPo
                             <div className="rs-candidate-line">
                                 <span className="rs-candidate-name">
                                     <strong>{candidate.name}</strong>
-                                    <span>{candidate.specialty || 'Specialty not specified'}</span>
                                 </span>
                                 <span className="rs-candidate-figures">
                                     <strong>{candidate.percentageLabel}</strong>

@@ -1,6 +1,6 @@
 export type VotingMethod = 'candidate_selection' | 'approval_vote';
 
-export type BallotCandidate = { id: string; name: string; specialty: string | null; photoUrl?: string | null };
+export type BallotCandidate = { id: string; name: string; photoUrl?: string | null };
 
 export type BallotPositionData = {
     id: string;

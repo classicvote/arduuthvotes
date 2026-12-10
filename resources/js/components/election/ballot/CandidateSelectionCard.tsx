@@ -16,7 +16,6 @@ export default function CandidateSelectionCard({ candidate, groupName, selected,
             <CandidatePortrait name={candidate.name} photoUrl={candidate.photoUrl} className="vb-photo" />
             <span className="vb-candidate-copy">
                 <strong>{candidate.name}</strong>
-                <span>{candidate.specialty || 'Specialty not specified'}</span>
             </span>
             <FingerprintMark marked={selected} />
             {selected && <span className="sr-only">Selected</span>}

@@ -142,7 +142,6 @@ class SubmitBallotControllerTest extends TestCase
             'id' => (string) Str::uuid(),
             'position_id' => $positions[0]->id,
             'name' => 'Pending Candidate',
-            'specialty' => 'Family Medicine',
             'display_order' => 3,
             'verified' => false,
         ]);
@@ -165,7 +164,6 @@ class SubmitBallotControllerTest extends TestCase
             'id' => (string) Str::uuid(),
             'position_id' => $positions[0]->id,
             'name' => 'Pending Candidate',
-            'specialty' => 'Family Medicine',
             'display_order' => 3,
             'verified' => false,
         ]);
@@ -342,7 +340,6 @@ class SubmitBallotControllerTest extends TestCase
                 'id' => (string) Str::uuid(),
                 'position_id' => $position->id,
                 'name' => "Test Candidate {$index}",
-                'specialty' => 'Family Medicine',
                 'display_order' => 1,
                 'verified' => true,
             ]);
@@ -350,7 +347,6 @@ class SubmitBallotControllerTest extends TestCase
                 'id' => (string) Str::uuid(),
                 'position_id' => $position->id,
                 'name' => "Runner Candidate {$index}",
-                'specialty' => 'Paediatrics',
                 'display_order' => 2,
                 'verified' => true,
             ]);

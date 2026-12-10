@@ -18,7 +18,6 @@ export default function ApprovalResultCard({ position, provisional = false }: Ap
                 <CandidatePortrait name={approval.candidate.name} photoUrl={approval.candidate.photoUrl} className="rs-photo" />
                 <span className="rs-candidate-name">
                     <strong>{approval.candidate.name}</strong>
-                    <span>{approval.candidate.specialty || 'Specialty not specified'}</span>
                 </span>
                 {!provisional && <OutcomeBadge outcome={position.outcome} label={position.outcomeLabel} />}
             </div>

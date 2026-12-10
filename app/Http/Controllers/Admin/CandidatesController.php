@@ -35,7 +35,6 @@ class CandidatesController extends Controller
             fn (Candidate $candidate): array => [
                 'id' => $candidate->getKey(),
                 'name' => $candidate->name,
-                'specialty' => $candidate->specialty,
                 'photoUrl' => $candidate->photo_url,
                 'positionId' => $position->getKey(),
                 'positionName' => $position->name,
@@ -58,7 +57,6 @@ class CandidatesController extends Controller
                 ->map(fn (Candidate $candidate): array => [
                     'id' => $candidate->getKey(),
                     'name' => $candidate->name,
-                    'specialty' => $candidate->specialty,
                     'photoUrl' => $candidate->photo_url,
                 ])->values(),
         ])->values();
@@ -113,7 +111,6 @@ class CandidatesController extends Controller
                 'id' => (string) Str::uuid(),
                 'position_id' => $position->getKey(),
                 'name' => $validated['name'],
-                'specialty' => $validated['specialty'] ?? null,
                 'display_order' => $displayOrder,
                 'photo_path' => $photoPath,
                 'verified' => false,
@@ -152,9 +149,6 @@ class CandidatesController extends Controller
             $lockedCandidate->forceFill([
                 'position_id' => $position->getKey(),
                 'name' => $validated['name'] ?? $lockedCandidate->name,
-                'specialty' => array_key_exists('specialty', $validated)
-                    ? $validated['specialty']
-                    : $lockedCandidate->specialty,
                 'display_order' => $displayOrder,
                 'photo_path' => $newPhotoPath ?? $oldPhotoPath,
             ])->save();
@@ -216,7 +210,6 @@ class CandidatesController extends Controller
     {
         return $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'specialty' => ['nullable', 'string', 'max:255'],
             'position_id' => [
                 'required',
                 'uuid',
@@ -233,7 +226,6 @@ class CandidatesController extends Controller
     {
         $validated = $request->validate([
             'name' => ['sometimes', 'required', 'string', 'max:255'],
-            'specialty' => ['sometimes', 'nullable', 'string', 'max:255'],
             'position_id' => [
                 'sometimes',
                 'required',

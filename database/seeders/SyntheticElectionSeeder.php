@@ -33,17 +33,16 @@ class SyntheticElectionSeeder extends Seeder
         ]);
 
         $positions = [
-            ['name' => 'PRESIDENT', 'candidates' => [['Dr. Synthetic One', 'Internal Medicine'], ['Dr. Synthetic Two', 'Paediatrics']]],
-            ['name' => 'VICE PRESIDENT', 'candidates' => [['Dr. Synthetic Three', 'General Surgery'], ['Dr. Synthetic Four', 'Obstetrics & Gynaecology']]],
-            ['name' => 'GENERAL SECRETARY', 'candidates' => [['Dr. Synthetic Five', 'Anaesthesiology'], ['Dr. Synthetic Six', 'Family Medicine']]],
-            ['name' => 'ASSISTANT GENERAL SECRETARY', 'candidates' => [['Dr. Synthetic Seven', 'Family Medicine'], ['Dr. Synthetic Eight', 'Internal Medicine']]],
-            ['name' => 'TREASURER', 'candidates' => [['Dr. Synthetic Nine', 'Paediatrics'], ['Dr. Synthetic Ten', 'General Surgery']]],
-            ['name' => 'FINANCIAL SECRETARY', 'candidates' => [['Dr. Synthetic Eleven', 'Internal Medicine'], ['Dr. Synthetic Twelve', 'Anaesthesiology']]],
-            ['name' => 'PUBLICITY SECRETARY', 'candidates' => [['Dr. Synthetic Thirteen', 'Obstetrics & Gynaecology'], ['Dr. Synthetic Fourteen', 'Family Medicine']]],
-            ['name' => 'WELFARE SECRETARY', 'candidates' => [['Dr. Synthetic Fifteen', 'General Surgery'], ['Dr. Synthetic Sixteen', 'Paediatrics']]],
-            ['name' => 'ACADEMIC SECRETARY', 'candidates' => [['Dr. Synthetic Seventeen', 'Anaesthesiology'], ['Dr. Synthetic Eighteen', 'Internal Medicine']]],
-            ['name' => 'EDITOR IN-CHIEF', 'candidates' => [['Dr. Synthetic Nineteen', 'Paediatrics'], ['Dr. Synthetic Twenty', 'Obstetrics & Gynaecology']]],
-            ['name' => 'HOUSE OFFICER REPRESENTATIVE', 'candidates' => [['Dr. Synthetic Twenty-One', 'Family Medicine'], ['Dr. Synthetic Twenty-Two', 'General Surgery']]],
+            ['name' => 'PRESIDENT', 'candidates' => ['Dr. Synthetic One', 'Dr. Synthetic Two']],
+            ['name' => 'VICE PRESIDENT', 'candidates' => ['Dr. Synthetic Three', 'Dr. Synthetic Four']],
+            ['name' => 'GENERAL SECRETARY', 'candidates' => ['Dr. Synthetic Five', 'Dr. Synthetic Six']],
+            ['name' => 'ASSISTANT GENERAL SECRETARY', 'candidates' => ['Dr. Synthetic Seven', 'Dr. Synthetic Eight']],
+            ['name' => 'TREASURER', 'candidates' => ['Dr. Synthetic Nine', 'Dr. Synthetic Ten']],
+            ['name' => 'FINANCIAL SECRETARY', 'candidates' => ['Dr. Synthetic Eleven', 'Dr. Synthetic Twelve']],
+            ['name' => 'PUBLICITY SECRETARY', 'candidates' => ['Dr. Synthetic Thirteen', 'Dr. Synthetic Fourteen']],
+            ['name' => 'WELFARE SECRETARY', 'candidates' => ['Dr. Synthetic Fifteen', 'Dr. Synthetic Sixteen']],
+            ['name' => 'ACADEMIC SECRETARY', 'candidates' => ['Dr. Synthetic Seventeen', 'Dr. Synthetic Eighteen']],
+            ['name' => 'HOUSE OFFICERS REPRESENTATIVE', 'candidates' => ['Dr. Synthetic Twenty-One', 'Dr. Synthetic Twenty-Two']],
         ];
 
         $photoNumber = 1;
@@ -58,7 +57,7 @@ class SyntheticElectionSeeder extends Seeder
             $position->name = $positionData['name'];
             $position->save();
 
-            foreach ($positionData['candidates'] as $candidateOrder => [$name, $specialty]) {
+            foreach ($positionData['candidates'] as $candidateOrder => $name) {
                 $sourcePhoto = base_path("ui/doc_image/{$photoNumber}.png");
                 if (! is_file($sourcePhoto)) {
                     throw new RuntimeException("Expected synthetic candidate image was not found: {$sourcePhoto}");
@@ -80,7 +79,6 @@ class SyntheticElectionSeeder extends Seeder
                 }
                 $candidate->fill([
                     'name' => $name,
-                    'specialty' => $specialty,
                     'photo_path' => $photoPath,
                     'verified' => false,
                 ])->save();

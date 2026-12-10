@@ -26,8 +26,8 @@ class MembershipBallotTest extends TestCase
         $this->assertSame(['President'], array_column($memberBallot['positions'], 'name'));
 
         $officerBallot = $this->ballotFor($houseOfficer);
-        $this->assertSame(['President', 'House Officer Representative'], array_column($officerBallot['positions'], 'name'));
-        $this->assertSame('house_officers_only', collect($officerBallot['positions'])->firstWhere('name', 'House Officer Representative')['scope']);
+        $this->assertSame(['President', 'House Officers Representative'], array_column($officerBallot['positions'], 'name'));
+        $this->assertSame('house_officers_only', collect($officerBallot['positions'])->firstWhere('name', 'House Officers Representative')['scope']);
     }
 
     public function test_a_member_cannot_submit_a_vote_for_the_house_officer_position(): void
@@ -64,7 +64,7 @@ class MembershipBallotTest extends TestCase
         $this->submit($members[0], [$this->pick($p['president'], $p['candidateA'])]);
         $this->submit($members[1], [$this->pick($p['president'], $p['candidateA'])]);
         $this->submit($members[2], [$this->pick($p['president'], $p['candidateB'])]);
-        // House Officers also vote President, and the House Officer Representative:
+        // House Officers also vote President, and the House Officers Representative:
         // one valid vote and one void (abstention) on the restricted position.
         $this->submit($houseOfficers[0], [
             $this->pick($p['president'], $p['candidateA']),
@@ -89,7 +89,7 @@ class MembershipBallotTest extends TestCase
         $this->assertSame(3, $votesByName['Candidate A']);
         $this->assertSame(1, $votesByName['Candidate B']);
 
-        $rep = collect($summary['positions'])->firstWhere('name', 'House Officer Representative');
+        $rep = collect($summary['positions'])->firstWhere('name', 'House Officers Representative');
         $this->assertSame('house_officers_only', $rep['scope']);
         $this->assertSame(1, $rep['validVotes']);
         $this->assertSame(1, $rep['voidVotes']);
@@ -143,7 +143,7 @@ class MembershipBallotTest extends TestCase
         $candidateA = $this->candidate($president, 'Candidate A', 1);
         $candidateB = $this->candidate($president, 'Candidate B', 2);
 
-        $rep = $this->position($election, 'House Officer Representative', 2, Position::SCOPE_HOUSE_OFFICERS_ONLY);
+        $rep = $this->position($election, 'House Officers Representative', 2, Position::SCOPE_HOUSE_OFFICERS_ONLY);
         $repOne = $this->candidate($rep, 'Rep One', 1);
         $repTwo = $this->candidate($rep, 'Rep Two', 2);
 
@@ -171,7 +171,6 @@ class MembershipBallotTest extends TestCase
             'id' => (string) Str::uuid(),
             'position_id' => $position->id,
             'name' => $name,
-            'specialty' => 'Anaesthesiology',
             'display_order' => $order,
             'verified' => true,
         ]);

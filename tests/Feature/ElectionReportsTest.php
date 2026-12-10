@@ -60,25 +60,24 @@ class ElectionReportsTest extends TestCase
         $this->assertEqualsWithDelta(1.0, $summary->getCell('B11')->getValue(), 0.0001);
 
         $contested = $workbook->getSheetByName('Contested Positions');
-        $this->assertSame(['President', 'Dr. Emem Okon', 'Internal Medicine', 2], [
+        $this->assertSame(['President', 'Dr. Emem Okon', 2], [
             $contested->getCell('A2')->getValue(),
             $contested->getCell('B2')->getValue(),
             $contested->getCell('C2')->getValue(),
-            $contested->getCell('D2')->getValue(),
         ]);
-        $this->assertSame('Winner', $contested->getCell('H2')->getValue());
-        $this->assertSame('A1:H3', $contested->getAutoFilter()->getRange());
+        $this->assertSame('Winner', $contested->getCell('G2')->getValue());
+        $this->assertSame('A1:G3', $contested->getAutoFilter()->getRange());
 
         $approval = $workbook->getSheetByName('Approval Positions');
         $this->assertSame([2, 1, 3, 0], [
+            $approval->getCell('C2')->getValue(),
             $approval->getCell('D2')->getValue(),
-            $approval->getCell('E2')->getValue(),
+            $approval->getCell('G2')->getValue(),
             $approval->getCell('H2')->getValue(),
-            $approval->getCell('I2')->getValue(),
         ]);
         $this->assertSame('=Formula Injection Attempt', $approval->getCell('B2')->getValue());
         $this->assertFalse($approval->getCell('B2')->isFormula());
-        $this->assertSame('Approved', $approval->getCell('K2')->getValue());
+        $this->assertSame('Approved', $approval->getCell('J2')->getValue());
 
         $reconciliation = $workbook->getSheetByName('Reconciliation');
         $this->assertSame(['Reconciled', 'Reconciled'], [$reconciliation->getCell('G2')->getValue(), $reconciliation->getCell('G3')->getValue()]);
@@ -128,8 +127,8 @@ class ElectionReportsTest extends TestCase
             'approval_rule' => 'majority_of_valid_votes',
             'approval_rule_confirmed_at' => $opensAt->subDay(),
         ]);
-        $president = $this->createPosition($election, 'President', 1, [['Dr. Emem Okon', 'Internal Medicine'], ['Dr. Uduak Ekanem', 'Paediatrics']]);
-        $secretary = $this->createPosition($election, 'General Secretary', 2, [['=Formula injection attempt', 'Obstetrics & Gynaecology']]);
+        $president = $this->createPosition($election, 'President', 1, ['Dr. Emem Okon', 'Dr. Uduak Ekanem']);
+        $secretary = $this->createPosition($election, 'General Secretary', 2, ['=Formula injection attempt']);
         [$okon, $ekanem] = $president->candidates()->orderBy('display_order')->get();
         $definition = app(BallotDefinitionService::class)->freezeForVoting($election);
 
@@ -161,17 +160,16 @@ class ElectionReportsTest extends TestCase
     }
 
     /**
-     * @param  list<array{0: string, 1: string}>  $candidates
+     * @param  list<string>  $candidates
      */
     private function createPosition(Election $election, string $name, int $order, array $candidates): Position
     {
         $position = Position::query()->create(['id' => (string) Str::uuid(), 'election_id' => $election->id, 'name' => $name, 'display_order' => $order]);
-        foreach ($candidates as $index => [$candidateName, $specialty]) {
+        foreach ($candidates as $index => $candidateName) {
             Candidate::query()->create([
                 'id' => (string) Str::uuid(),
                 'position_id' => $position->id,
                 'name' => $candidateName,
-                'specialty' => $specialty,
                 'display_order' => $index + 1,
                 'verified' => true,
             ]);
