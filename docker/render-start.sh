@@ -14,6 +14,7 @@ if [ "${1:-}" = preview ]; then
         export APP_KEY="$(cat "$keyfile")"
     fi
 fi
+
 # Render persists this generated secret for production deployments.
 if [ -z "${APP_KEY:-}" ]; then
     if [ -n "${RENDER_LARAVEL_KEY:-}" ]; then
@@ -24,13 +25,19 @@ if [ -z "${APP_KEY:-}" ]; then
         export APP_KEY="base64:w850a58Jj4/iFPlfGvP4IeQ8Hj8sK4uM0Q2a1a0a2a0="
     fi
 fi
+
 if [ -z "${APP_URL:-}" ]; then
     export APP_URL="${RENDER_EXTERNAL_URL:-http://localhost:10000}"
 fi
+
+# Create required storage, log, and cache directories BEFORE running migration or starting server
+mkdir -p storage/app/public storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache
+chmod -R 777 storage bootstrap/cache
+
 if [ "${1:-}" = migrate ]; then
     exec php artisan migrate --force
 fi
-mkdir -p storage/app/public storage/framework/cache/data storage/framework/sessions storage/framework/views bootstrap/cache
+
 chown -R www-data:www-data storage bootstrap/cache
 if [ "${1:-}" = preview ]; then
     touch "$DB_DATABASE"
