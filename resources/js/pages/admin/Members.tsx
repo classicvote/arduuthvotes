@@ -1,9 +1,9 @@
 import { Link, router, useForm, usePage } from '@inertiajs/react';
 import {
     Check, ChevronDown, ChevronLeft, ChevronRight, Download, LockKeyhole,
-    Pencil, Search, Trash2, Upload, UserRound, UserRoundX, Users, Vote, X,
+    Pencil, Search, Trash2, UserPlus, UserRound, UserRoundX, Users, Vote, X,
 } from 'lucide-react';
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import AdminLayout from '../../layouts/AdminLayout';
 import { appPath } from '../../utils/appPath';
 
@@ -78,7 +78,8 @@ export default function Members({ members, metrics, filters, importPreview, impo
         if (deleteTarget && !dialog.open) dialog.showModal();
         if (!deleteTarget && dialog.open) dialog.close();
     }, [deleteTarget]);
-    const [uploading, setUploading] = useState(false);
+    const [addingMember, setAddingMember] = useState(false);
+    const addMemberButton = useRef<HTMLButtonElement>(null);
     const importDialog = useRef<HTMLDialogElement>(null);
     const { props } = usePage();
     const errors = props.errors as Record<string, string> | undefined;
@@ -103,18 +104,9 @@ export default function Members({ members, metrics, filters, importPreview, impo
         queryMembers({ q: search });
     };
 
-    const handleFile = (event: ChangeEvent<HTMLInputElement>) => {
-        const file = event.target.files?.[0];
-        if (!file) return;
-        const formData = new FormData();
-        formData.append('file', file);
-        setUploading(true);
-        router.post(appPath('/admin/members/import/preview'), formData, {
-            forceFormData: true,
-            preserveScroll: true,
-            onFinish: () => setUploading(false),
-        });
-        event.target.value = '';
+    const closeAddMember = () => {
+        setAddingMember(false);
+        addMemberButton.current?.focus();
     };
 
     const toggleMember = (id: number) => {
@@ -172,17 +164,16 @@ export default function Members({ members, metrics, filters, importPreview, impo
                     <p>Manage the voter register and eligibility.</p>
                 </div>
                 <div className="members-heading-actions">
-                    <label className={`members-upload-button ${uploading ? 'is-disabled' : ''}`}>
-                        <Upload aria-hidden="true" />
-                        <span>{uploading ? 'Uploading...' : 'Upload Excel'}</span>
-                        <input
-                            type="file"
-                            accept=".xls,.xlsx,.csv"
-                            aria-label="Upload Excel, XLSX or CSV member register"
-                            disabled={uploading}
-                            onChange={handleFile}
-                        />
-                    </label>
+                    <button
+                        ref={addMemberButton}
+                        type="button"
+                        className="members-upload-button"
+                        onClick={() => setAddingMember(true)}
+                        aria-haspopup="dialog"
+                    >
+                        <UserPlus aria-hidden="true" />
+                        <span>Add Member</span>
+                    </button>
                     <a className="members-template-button" href={appPath('/admin/members/export')}>
                         <Download aria-hidden="true" /> Download list
                     </a>
@@ -420,12 +411,12 @@ export default function Members({ members, metrics, filters, importPreview, impo
                     </div>
                 </>}
             </dialog>
+            {addingMember && <AddMemberDialog electionOpen={electionOpen} onClose={closeAddMember} />}
             {editingMember && (
                 <EditMemberDialog member={editingMember} canManageIdentity={canManageIdentity} onClose={() => setEditingMember(null)} />
             )}
             {errors?.file && <div className="sr-only" role="alert">{errors.file}</div>}
             <div className="sr-only" aria-live="polite">
-                {uploading ? 'Uploading member register.' : ''}
                 {electionOpen ? 'The poll is open. Eligibility changes are unavailable.' : ''}
             </div>
         </AdminLayout>
@@ -504,6 +495,77 @@ function MemberIdentity({ member }: { member: Member }) {
 function StatusBadge({ kind }: { kind: 'eligible' | 'ineligible' | 'voted' | 'not_voted' }) {
     const label = kind === 'not_voted' ? 'Not voted' : kind === 'eligible' ? 'Eligible' : kind === 'ineligible' ? 'Ineligible' : 'Voted';
     return <span className={`members-status-badge ${kind}`}>{label}</span>;
+}
+
+function AddMemberDialog({ electionOpen, onClose }: { electionOpen: boolean; onClose: () => void }) {
+    const dialog = useRef<HTMLDialogElement>(null);
+    const form = useForm({
+        first_name: '',
+        last_name: '',
+        email: '',
+        member_type: 'member' as 'member' | 'house_officer',
+        eligible: true,
+    });
+
+    useEffect(() => {
+        dialog.current?.showModal();
+    }, []);
+
+    const close = () => {
+        dialog.current?.close();
+        onClose();
+    };
+
+    const submit = (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        form.post(appPath('/admin/members'), {
+            preserveScroll: true,
+            onSuccess: close,
+        });
+    };
+
+    return <dialog ref={dialog} className="members-import-dialog edit-member-dialog" aria-labelledby="add-member-title" onCancel={(event) => {
+        event.preventDefault();
+        if (!form.processing) close();
+    }}>
+        <div className="members-dialog-heading">
+            <div><h2 id="add-member-title">Add member</h2><p>A member ID is assigned automatically. The member sets a password on first sign-in.</p></div>
+            <button type="button" aria-label="Close add member form" disabled={form.processing} onClick={close}><X /></button>
+        </div>
+        {electionOpen && <p className="members-feedback error" role="alert">The poll is open. New members cannot be added to the register.</p>}
+        <form className="members-edit-form" onSubmit={submit} noValidate>
+            <label>First name
+                <input value={form.data.first_name} onChange={(event) => form.setData('first_name', event.target.value)} autoComplete="off" required autoFocus aria-invalid={Boolean(form.errors.first_name)} />
+            </label>
+            {form.errors.first_name && <span className="members-feedback error" role="alert">{form.errors.first_name}</span>}
+            <label>Last name
+                <input value={form.data.last_name} onChange={(event) => form.setData('last_name', event.target.value)} autoComplete="off" required aria-invalid={Boolean(form.errors.last_name)} />
+            </label>
+            {form.errors.last_name && <span className="members-feedback error" role="alert">{form.errors.last_name}</span>}
+            <label>Email
+                <input type="email" value={form.data.email} onChange={(event) => form.setData('email', event.target.value)} autoComplete="off" required aria-invalid={Boolean(form.errors.email)} />
+            </label>
+            {form.errors.email && <span className="members-feedback error" role="alert">{form.errors.email}</span>}
+            <label>Category
+                <select value={form.data.member_type} onChange={(event) => form.setData('member_type', event.target.value as 'member' | 'house_officer')}>
+                    <option value="member">Member</option>
+                    <option value="house_officer">House Officer</option>
+                </select>
+            </label>
+            {form.errors.member_type && <span className="members-feedback error" role="alert">{form.errors.member_type}</span>}
+            <label>Eligibility
+                <select value={form.data.eligible ? 'eligible' : 'ineligible'} onChange={(event) => form.setData('eligible', event.target.value === 'eligible')}>
+                    <option value="eligible">Eligible</option>
+                    <option value="ineligible">Not eligible</option>
+                </select>
+            </label>
+            {form.errors.eligible && <span className="members-feedback error" role="alert">{form.errors.eligible}</span>}
+            <div className="members-dialog-actions">
+                <button type="button" className="members-cancel-button" disabled={form.processing} onClick={close}>Cancel</button>
+                <button type="submit" className="members-upload-button" disabled={form.processing || electionOpen}>{form.processing ? 'Adding…' : 'Add member'}</button>
+            </div>
+        </form>
+    </dialog>;
 }
 
 function EditMemberDialog({ member, canManageIdentity, onClose }: { member: Member; canManageIdentity: boolean; onClose: () => void }) {
