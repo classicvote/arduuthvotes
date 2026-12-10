@@ -14,6 +14,11 @@ class Position extends Model
 
     protected $guarded = [];
 
+    protected function casts(): array
+    {
+        return ['included' => 'boolean'];
+    }
+
     public function election(): BelongsTo
     {
         return $this->belongsTo(Election::class);

@@ -14,6 +14,9 @@ type Member = {
     email: string;
     memberId: string | null;
     specialty: string | null;
+    memberType: 'member' | 'house_officer' | null;
+    memberTypeLabel: string | null;
+    emailPending: boolean;
     eligible: boolean;
     votingStatus: 'voted' | 'not_voted';
     canDelete: boolean;
@@ -52,7 +55,7 @@ type ImportPreview = {
 type Props = {
     members: PaginatedMembers;
     metrics: { enrolled: number; eligible: number; ineligible: number; voted: number };
-    filters: { q: string; eligibility: string; voting: string; perPage: number };
+    filters: { q: string; eligibility: string; voting: string; category: string; perPage: number };
     importPreview: ImportPreview | null;
     importResult: { created: number; updated: number } | null;
     electionOpen: boolean;
@@ -217,6 +220,15 @@ export default function Members({ members, metrics, filters, importPreview, impo
                         <label className="sr-only" htmlFor="member-search">Search name, email or member ID</label>
                         <input id="member-search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search name or email" />
                     </form>
+                    <label>
+                        <span className="sr-only">Category filter</span>
+                        <select value={filters.category} onChange={(event) => queryMembers({ category: event.target.value })}>
+                            <option value="all">All categories</option>
+                            <option value="member">Members</option>
+                            <option value="house_officer">House Officers</option>
+                            <option value="none">No category</option>
+                        </select>
+                    </label>
                     <label>
                         <span className="sr-only">Eligibility filter</span>
                         <select value={filters.eligibility} onChange={(event) => queryMembers({ eligibility: event.target.value })}>
@@ -483,7 +495,8 @@ function MemberIdentity({ member }: { member: Member }) {
         <span className="members-avatar" aria-hidden="true">{initials}</span>
         <span className="members-identity-copy">
             <strong>Dr. {member.firstName} {member.lastName}</strong>
-            <span>{member.email}</span>
+            {member.emailPending ? <span className="members-email-pending">Email pending: sign-in blocked</span> : <span>{member.email}</span>}
+            {member.memberTypeLabel && <span className={`members-type-badge ${member.memberType}`}>{member.memberTypeLabel}</span>}
         </span>
     </div>;
 }

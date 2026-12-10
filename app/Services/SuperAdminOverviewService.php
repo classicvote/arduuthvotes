@@ -2,9 +2,7 @@
 
 namespace App\Services;
 
-use App\Models\Candidate;
 use App\Models\Election;
-use App\Models\Position;
 use App\Models\User;
 use App\Support\ElectionResults;
 use Carbon\CarbonImmutable;
@@ -16,13 +14,16 @@ use UnexpectedValueException;
 /**
  * Read-only aggregate view of an election for the super admin dashboard.
  *
- * Standings only ever contain per-candidate totals. Provisional totals are
+ * Standings only ever contain per-candidate or per-answer totals. Provisional totals are
  * released in whole batches of accepted ballots so that comparing two
  * consecutive updates never isolates a single voter's choice.
  */
 class SuperAdminOverviewService
 {
-    public function __construct(private ElectionResults $results) {}
+    public function __construct(
+        private ElectionResults $results,
+        private BallotDefinitionService $definitions,
+    ) {}
 
     /**
      * @return array{
@@ -37,13 +38,7 @@ class SuperAdminOverviewService
      *         batchSize: int,
      *         reportedBallots: int,
      *         pendingBallots: int,
-     *         positions: list<array{
-     *             id: string,
-     *             name: string,
-     *             validVotes: int,
-     *             voidVotes: int,
-     *             candidates: list<array{id: string, name: string, photoUrl: ?string, votes: int, percentage: float, percentageLabel: string, status: string, rank: int}>
-     *         }>
+     *         positions: list<array<string, mixed>>
      *     }
      * }
      */
@@ -163,9 +158,7 @@ class SuperAdminOverviewService
             return $empty;
         }
 
-        $positions = $election->positions()
-            ->with(['candidates' => fn ($query) => $query->orderBy('display_order')])
-            ->get();
+        $definition = $this->definitions->forElection($election);
         $isOfficial = $election->resultsArePublished();
         $storedBallots = $election->ballotEnvelopes()->count();
         $ciphertexts = $isOfficial
@@ -173,19 +166,19 @@ class SuperAdminOverviewService
             : $this->releasedProvisionalBallots($election, $now, $batchSize);
 
         try {
-            $tallies = $this->results->tallyBallots($positions, $ciphertexts);
+            $tallies = $this->results->tallyBallots($definition, $ciphertexts);
         } catch (UnexpectedValueException) {
             return [...$empty, 'state' => 'integrity_failure', 'phase' => $isOfficial ? 'official' : 'provisional'];
         }
 
         return [
-            'state' => $positions->isEmpty() ? 'no_positions' : 'available',
+            'state' => $definition['positions'] === [] ? 'no_positions' : 'available',
             'phase' => $isOfficial ? 'official' : 'provisional',
             'batchSize' => $batchSize,
             'reportedBallots' => $ciphertexts->count(),
             'pendingBallots' => max(0, $storedBallots - $ciphertexts->count()),
-            'positions' => $positions
-                ->map(fn (Position $position): array => $this->positionStanding($position, $tallies[$position->id]))
+            'positions' => collect($this->results->describePositions($definition, $tallies, decideOutcomes: $isOfficial))
+                ->map(fn (array $position): array => $this->positionStanding($position))
                 ->values()
                 ->all(),
         ];
@@ -215,48 +208,45 @@ class SuperAdminOverviewService
     }
 
     /**
-     * @param  array{votes: array<string, int>, valid: int, void: int}  $tally
-     * @return array{id: string, name: string, validVotes: int, voidVotes: int, candidates: list<array<string, mixed>>}
+     * Shape a described position for the dashboard. Candidate races carry
+     * leading/trailing indicators; Yes/No positions carry their two totals.
+     * Outcomes are only included once the poll has closed.
+     *
+     * @param  array<string, mixed>  $position
+     * @return array<string, mixed>
      */
-    private function positionStanding(Position $position, array $tally): array
+    private function positionStanding(array $position): array
     {
-        $validVotes = $tally['valid'];
-        $candidates = $position->candidates
-            ->where('verified', true)
-            ->sortBy([
-                fn (Candidate $first, Candidate $second): int => ($tally['votes'][$second->id] ?? 0) <=> ($tally['votes'][$first->id] ?? 0),
-                fn (Candidate $first, Candidate $second): int => $first->display_order <=> $second->display_order,
-                fn (Candidate $first, Candidate $second): int => strcmp($first->name, $second->name),
-            ])
-            ->values();
-        $highestVotes = $candidates->max(fn (Candidate $candidate): int => $tally['votes'][$candidate->id] ?? 0) ?? 0;
-        $leaderCount = $candidates->filter(fn (Candidate $candidate): bool => ($tally['votes'][$candidate->id] ?? 0) === $highestVotes)->count();
+        $validVotes = $position['validVotes'];
+        $candidates = $position['candidates'];
+        $highestVotes = $candidates === [] ? 0 : max(array_column($candidates, 'votes'));
+        $leaderCount = count(array_filter($candidates, fn (array $candidate): bool => $candidate['votes'] === $highestVotes));
 
         return [
-            'id' => $position->id,
-            'name' => $position->name,
+            'id' => $position['id'],
+            'name' => $position['name'],
+            'method' => $position['method'],
             'validVotes' => $validVotes,
-            'voidVotes' => $tally['void'],
-            'candidates' => $candidates->map(function (Candidate $candidate, int $index) use ($tally, $validVotes, $highestVotes, $leaderCount): array {
-                $votes = $tally['votes'][$candidate->id] ?? 0;
-                $percentage = $validVotes > 0 ? (float) ($votes / $validVotes * 100) : 0.0;
-
-                return [
-                    'id' => $candidate->id,
-                    'name' => $candidate->name,
-                    'photoUrl' => $candidate->photo_url,
-                    'votes' => $votes,
-                    'percentage' => $percentage,
-                    'percentageLabel' => self::formatPercentage($percentage),
-                    'status' => match (true) {
-                        $validVotes === 0 => 'awaiting',
-                        $votes === $highestVotes && $leaderCount > 1 => 'tied',
-                        $votes === $highestVotes => 'leading',
-                        default => 'trailing',
-                    },
-                    'rank' => $index + 1,
-                ];
-            })->all(),
+            'voidVotes' => $position['voidVotes'],
+            'outcome' => $position['outcome'] === 'provisional' ? null : $position['outcome'],
+            'outcomeLabel' => $position['outcome'] === 'provisional' ? null : $position['outcomeLabel'],
+            'approval' => $position['approval'],
+            'candidates' => array_map(fn (array $candidate, int $index): array => [
+                'id' => $candidate['id'],
+                'name' => $candidate['name'],
+                'specialty' => $candidate['specialty'],
+                'photoUrl' => $candidate['photoUrl'],
+                'votes' => $candidate['votes'],
+                'percentage' => $candidate['percentage'],
+                'percentageLabel' => $candidate['percentageLabel'],
+                'status' => match (true) {
+                    $validVotes === 0 => 'awaiting',
+                    $candidate['votes'] === $highestVotes && $leaderCount > 1 => 'tied',
+                    $candidate['votes'] === $highestVotes => 'leading',
+                    default => 'trailing',
+                },
+                'rank' => $index + 1,
+            ], $candidates, array_keys($candidates)),
         ];
     }
 
@@ -265,6 +255,6 @@ class SuperAdminOverviewService
      */
     public static function formatPercentage(float $percentage): string
     {
-        return rtrim(rtrim(number_format($percentage, 2, '.', ''), '0'), '.').'%';
+        return ElectionResults::formatPercentage($percentage);
     }
 }

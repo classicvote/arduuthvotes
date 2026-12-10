@@ -26,13 +26,13 @@ export default function LiveStandings({ standings, election, ballotsCast, refres
                     </h3>
                     <p className="sa-standings-note is-desktop">
                         {isOfficial
-                            ? 'Percentages exclude void votes. Verified official results.'
-                            : 'Percentages exclude void votes. Results are provisional until polls close.'}
+                            ? 'Percentages exclude abstentions. Verified official results.'
+                            : 'Percentages exclude abstentions. Results are provisional until polls close.'}
                     </p>
                     <p className="sa-standings-note is-mobile">
                         {isOfficial ? 'Official results' : 'Provisional results'} • {interval}
                         <br />
-                        Percentages exclude void votes.
+                        Percentages exclude abstentions.
                     </p>
                 </div>
                 <div className="sa-standings-meta">

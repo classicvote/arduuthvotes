@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Admin;
 use App\Models\Election;
 use App\Models\User;
+use App\Services\BallotDefinitionService;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -13,6 +14,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -46,6 +48,12 @@ class ElectionSettingsController extends Controller
         $closeAt = $election?->closes_at?->setTimezone($timezone);
         $canEdit = true;
         $canReset = $election !== null;
+        $definitions = app(BallotDefinitionService::class);
+        $definition = $election ? $definitions->forElection($election) : null;
+        $approvalPositions = collect($definition['positions'] ?? [])
+            ->where('method', BallotDefinitionService::METHOD_APPROVAL)
+            ->map(fn (array $position): string => $definitions->displayName($position['name']))
+            ->values();
 
         return Inertia::render('admin/Section', [
             'section' => 'election-settings',
@@ -72,6 +80,13 @@ class ElectionSettingsController extends Controller
                 'serverNow' => now()->toIso8601String(),
                 'emailVerificationConfigured' => config('mail.default') !== 'log',
                 'passwordChangeRequired' => ! (config('election.allow_unchanged_password_ballots') && ! app()->isProduction()),
+                'approvalRule' => $election?->approval_rule_confirmed_at !== null ? $election?->approval_rule : null,
+                'approvalRuleOptions' => collect(config('election.approval_rules'))
+                    ->map(fn (array $rule, string $key): array => ['value' => $key, ...$rule])
+                    ->values(),
+                'approvalPositions' => $approvalPositions,
+                'approvalRuleLocked' => $election?->ballotConfigurationIsLocked() ?? false,
+                'readinessIssues' => $election && ! $election->hasStoredBallots() ? $definitions->readinessIssues($election) : [],
             ],
         ]);
     }
@@ -90,6 +105,13 @@ class ElectionSettingsController extends Controller
     {
         $this->authorizeElectionSettings();
         $settings = $this->validatedSettings($request);
+        $election = Election::query()->where('year', 2026)->first();
+        if ($election && ! $election->hasStoredBallots()) {
+            $issues = app(BallotDefinitionService::class)->readinessIssues($election, $settings['approval_rule'] ?? null);
+            if ($issues !== []) {
+                throw ValidationException::withMessages(['settings' => implode(' ', $issues)]);
+            }
+        }
 
         $this->persistSettings($settings, 'open');
 
@@ -126,6 +148,7 @@ class ElectionSettingsController extends Controller
      *     close_date: string,
      *     close_time: string,
      *     show_countdown: bool,
+     *     approval_rule?: ?string,
      *     opens_at: CarbonImmutable,
      *     closes_at: CarbonImmutable
      * }
@@ -140,6 +163,7 @@ class ElectionSettingsController extends Controller
             'close_date' => ['required', 'date_format:Y-m-d'],
             'close_time' => ['required', 'date_format:H:i'],
             'show_countdown' => ['required', 'boolean'],
+            'approval_rule' => ['nullable', 'string', Rule::in(array_keys(config('election.approval_rules')))],
         ]);
 
         $opensAt = CarbonImmutable::parse($validated['open_date'].' '.$validated['open_time'], $validated['timezone']);
@@ -171,7 +195,8 @@ class ElectionSettingsController extends Controller
      *     timezone: string,
      *     opens_at: CarbonImmutable,
      *     closes_at: CarbonImmutable,
-     *     show_countdown: bool
+     *     show_countdown: bool,
+     *     approval_rule?: ?string
      * }  $settings
      */
     private function persistSettings(array $settings, string $lifecycle): void
@@ -200,6 +225,20 @@ class ElectionSettingsController extends Controller
                 'show_countdown' => $settings['show_countdown'],
                 'lifecycle' => $lifecycle,
             ])->save();
+
+            $approvalRule = $settings['approval_rule'] ?? null;
+            if ($approvalRule !== null && ($approvalRule !== $election->approval_rule || $election->approval_rule_confirmed_at === null)) {
+                if ($election->ballotConfigurationIsLocked() && $election->approval_rule_confirmed_at !== null) {
+                    throw ValidationException::withMessages([
+                        'settings' => 'The approval rule cannot change after voting starts or once a ballot has been submitted.',
+                    ]);
+                }
+
+                $election->forceFill([
+                    'approval_rule' => $approvalRule,
+                    'approval_rule_confirmed_at' => now(),
+                ])->save();
+            }
         });
     }
 

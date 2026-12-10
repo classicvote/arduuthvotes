@@ -21,6 +21,9 @@ class Election extends Model
             'suspended' => 'boolean',
             'show_countdown' => 'boolean',
             'participation_refresh_seconds' => 'integer',
+            'approval_rule_confirmed_at' => 'immutable_datetime',
+            'ballot_definition' => 'array',
+            'ballot_definition_frozen_at' => 'immutable_datetime',
         ];
     }
 
@@ -36,6 +39,38 @@ class Election extends Model
     public function resultsArePublished(): bool
     {
         return $this->closes_at !== null && ! $this->closes_at->isFuture();
+    }
+
+    /**
+     * Whether voting is accepted right now under the server clock.
+     */
+    public function isAcceptingBallots(): bool
+    {
+        return ! $this->suspended
+            && $this->lifecycle === 'open'
+            && $this->opens_at !== null
+            && $this->closes_at !== null
+            && ! $this->opens_at->isFuture()
+            && $this->closes_at->isFuture();
+    }
+
+    public function hasStoredBallots(): bool
+    {
+        return $this->ballotEnvelopes()->exists();
+    }
+
+    /**
+     * Ballot configuration (positions, candidates, approval rule) is locked once
+     * voting has started or any ballot has been stored.
+     */
+    public function ballotConfigurationIsLocked(): bool
+    {
+        return $this->suspended
+            || $this->lifecycle === 'closed'
+            || ($this->opens_at !== null && ! $this->opens_at->isFuture())
+            || ($this->closes_at !== null && ! $this->closes_at->isFuture())
+            || $this->hasStoredBallots()
+            || $this->participations()->where('status', 'submitted')->exists();
     }
 
     public function pollStatus(): string

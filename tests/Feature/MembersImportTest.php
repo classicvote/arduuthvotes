@@ -238,6 +238,33 @@ class MembersImportTest extends TestCase
         $this->delete('/admin/members/'.$user->id)->assertSessionHasErrors('member');
     }
 
+    public function test_member_list_shows_and_filters_the_voter_category(): void
+    {
+        $this->authenticateMemberManager();
+        User::factory()->create(['first_name' => 'Ada', 'email' => 'ada@example.test', 'member_id' => 'ARD-CAT-001', 'role' => 'voter'])
+            ->forceFill(['member_type' => 'member'])->save();
+        User::factory()->create(['first_name' => 'Ben', 'email' => 'pending.abc@pending.invalid', 'member_id' => 'ARD-CAT-002', 'role' => 'voter'])
+            ->forceFill(['member_type' => 'house_officer'])->save();
+        User::factory()->create(['first_name' => 'Cy', 'email' => 'cy@example.test', 'member_id' => 'ARD-CAT-003', 'role' => 'voter']);
+
+        $this->get('/admin/members?category=house_officer')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('filters.category', 'house_officer')
+                ->has('members.data', 1)
+                ->where('members.data.0.memberType', 'house_officer')
+                ->where('members.data.0.memberTypeLabel', 'House Officer')
+                ->where('members.data.0.emailPending', true));
+
+        $this->get('/admin/members?category=none')
+            ->assertInertia(fn ($page) => $page
+                ->has('members.data', 1)
+                ->where('members.data.0.firstName', 'Cy')
+                ->where('members.data.0.emailPending', false));
+
+        $this->get('/admin/members?category=admin')->assertSessionHasErrors('category');
+    }
+
     private function authenticateMemberManager(): Admin
     {
         $admin = Admin::query()->create([

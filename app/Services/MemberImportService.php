@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Reader\Csv as CsvReader;
 use PhpOffice\PhpSpreadsheet\Reader\Exception as ReaderException;
 
 class MemberImportService
@@ -21,31 +22,7 @@ class MemberImportService
      */
     public function preview(UploadedFile $file): array
     {
-        $extension = strtolower($file->getClientOriginalExtension());
-        $readerType = match ($extension) {
-            'xls' => 'Xls',
-            'xlsx' => 'Xlsx',
-            'csv' => 'Csv',
-            default => null,
-        };
-
-        if ($readerType === null) {
-            throw ValidationException::withMessages(['file' => 'Upload an Excel (.xls or .xlsx) or CSV (.csv) file.']);
-        }
-
-        try {
-            $identifiedType = IOFactory::identify($file->getRealPath());
-            if ($identifiedType !== $readerType) {
-                throw ValidationException::withMessages(['file' => 'The selected file extension does not match its contents.']);
-            }
-
-            $reader = IOFactory::createReader($identifiedType);
-            $reader->setReadDataOnly(true);
-            $sheet = $reader->load($file->getRealPath())->getActiveSheet();
-            $values = $sheet->toArray(null, false, false, false);
-        } catch (ReaderException $exception) {
-            throw ValidationException::withMessages(['file' => 'The spreadsheet could not be read. Check the file and try again.']);
-        }
+        $values = $this->readSpreadsheet($file->getRealPath(), $file->getClientOriginalExtension());
 
         if ($values === []) {
             throw ValidationException::withMessages(['file' => 'The spreadsheet is empty.']);
@@ -144,6 +121,44 @@ class MemberImportService
             'errors' => $errors,
             'duplicateCount' => $duplicateCount,
         ];
+    }
+
+    /**
+     * Read the first sheet of an Excel or CSV file as raw cell values. The
+     * file's contents must match its extension. A UTF-8 byte-order mark is
+     * removed from CSV input.
+     *
+     * @return list<list<mixed>>
+     */
+    public function readSpreadsheet(string $path, string $extension): array
+    {
+        $readerType = match (strtolower($extension)) {
+            'xls' => 'Xls',
+            'xlsx' => 'Xlsx',
+            'csv' => 'Csv',
+            default => null,
+        };
+
+        if ($readerType === null) {
+            throw ValidationException::withMessages(['file' => 'Upload an Excel (.xls or .xlsx) or CSV (.csv) file.']);
+        }
+
+        try {
+            $identifiedType = IOFactory::identify($path);
+            if ($identifiedType !== $readerType) {
+                throw ValidationException::withMessages(['file' => 'The selected file extension does not match its contents.']);
+            }
+
+            $reader = IOFactory::createReader($identifiedType);
+            $reader->setReadDataOnly(true);
+            if ($reader instanceof CsvReader) {
+                $reader->setInputEncoding('UTF-8');
+            }
+
+            return $reader->load($path)->getActiveSheet()->toArray(null, false, false, false);
+        } catch (ReaderException $exception) {
+            throw ValidationException::withMessages(['file' => 'The spreadsheet could not be read. Check the file and try again.']);
+        }
     }
 
     private function normalizeHeader(string $header): string

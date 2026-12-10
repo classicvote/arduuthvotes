@@ -21,6 +21,18 @@ class User extends Authenticatable
     use HasFactory, Notifiable;
 
     /**
+     * Voter categories. The category is set only by the server (the voter
+     * register import or an administrator), never from a voter's request, so
+     * it is deliberately not mass assignable.
+     *
+     * @var array<string, string>
+     */
+    public const MEMBER_TYPES = [
+        'member' => 'Member',
+        'house_officer' => 'House Officer',
+    ];
+
+    /**
      * Get the attributes that should be cast.
      *
      * @return array<string, string>
@@ -36,6 +48,11 @@ class User extends Authenticatable
     public function setFirstNameAttribute(string $value): void
     {
         $this->attributes['first_name'] = trim((string) preg_replace('/^\s*Dr\.?\s*/i', '', $value));
+    }
+
+    public function memberTypeLabel(): ?string
+    {
+        return self::MEMBER_TYPES[$this->member_type] ?? null;
     }
 
     public function fullName(): string

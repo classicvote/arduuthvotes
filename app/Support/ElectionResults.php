@@ -2,94 +2,152 @@
 
 namespace App\Support;
 
+use App\Models\AuditEvent;
+use App\Models\Candidate;
 use App\Models\Election;
-use App\Models\Position;
 use App\Models\User;
+use App\Services\BallotDefinitionService;
+use App\Services\BallotValidationService;
 use Illuminate\Contracts\Encryption\DecryptException;
-use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use JsonException;
 use UnexpectedValueException;
 
+/**
+ * The single authoritative results calculation. Published voter results, the
+ * admin results page, Super Admin standings and the PDF and Excel reports all
+ * read their numbers from here.
+ */
 class ElectionResults
 {
+    public const CALCULATION_VERSION = 2;
+
+    public function __construct(private BallotDefinitionService $definitions) {}
+
     /**
-     * @return array{
-     *     positions: array<int, array{id: string, name: string, candidates: array<int, array{id: string, name: string, specialty: ?string, photoUrl: ?string}>}>,
-     *     closesAt: ?string,
-     *     metrics: array{membersEnrolled: int, eligibleVoters: int, ballotsCast: int, turnout: float|int},
-     *     tallies: array<string, array{votes: array<string, int>, valid: int, void: int}>
-     * }
+     * Official results for a closed poll. The first successful calculation is
+     * stored as an immutable snapshot and reused; a failed integrity check is
+     * never stored or published.
+     *
+     * @return array<string, mixed>
+     */
+    public function published(Election $election): array
+    {
+        $ballotCount = $election->ballotEnvelopes()->count();
+        $snapshot = DB::table('result_snapshots')->where('election_id', $election->getKey())->first();
+
+        if ($snapshot !== null && (int) $snapshot->calculation_version === self::CALCULATION_VERSION && (int) $snapshot->ballot_count === $ballotCount) {
+            $aggregate = json_decode((string) $snapshot->aggregate, true);
+            if (is_array($aggregate) && ($aggregate['closesAt'] ?? null) === $election->closes_at?->toIso8601String()) {
+                return $aggregate;
+            }
+        }
+
+        $summary = $this->summarize($election);
+
+        if ($summary['integrity']['passed'] && $snapshot === null && $election->resultsArePublished()) {
+            $now = now();
+            DB::table('result_snapshots')->insertOrIgnore([
+                'id' => (string) Str::uuid(),
+                'election_id' => $election->getKey(),
+                'calculation_version' => self::CALCULATION_VERSION,
+                'eligible_count' => $summary['metrics']['eligibleVoters'],
+                'ballot_count' => $ballotCount,
+                'aggregate' => json_encode($summary, JSON_THROW_ON_ERROR),
+                'integrity_passed' => true,
+                'published_at' => $election->closes_at,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+        }
+
+        return $summary;
+    }
+
+    /**
+     * Calculate results from every stored ballot.
+     *
+     * @return array<string, mixed>
      */
     public function summarize(?Election $election): array
     {
-        $positions = $election?->positions()->with('candidates')->get() ?? collect();
-        $tallies = $this->tallyBallots(
-            $positions,
-            $election?->ballotEnvelopes()->get(['ciphertext'])->pluck('ciphertext') ?? [],
-        );
-
-        $membersEnrolled = User::query()->where('role', 'voter')->count();
-        $eligibleVotersQuery = User::query()->where('role', 'voter');
-        // Local demos allow ballot submission without enforcing the first-time password change.
-        $passwordChangeBypassEnabled = config('election.allow_unchanged_password_ballots') && ! app()->isProduction();
-
-        if (! $passwordChangeBypassEnabled) {
-            $eligibleVotersQuery
-                ->where('must_change_password', false)
-                ->whereNotNull('password_changed_at');
+        if ($election === null) {
+            return $this->emptySummary();
         }
 
-        $eligibleVoters = $eligibleVotersQuery->count();
-        $ballotsCast = $election?->participations()
-            ->where('status', 'submitted')
-            ->whereNotNull('submitted_at')
-            ->count() ?? 0;
+        $definition = $this->definitions->forElection($election);
+        $ciphertexts = $election->ballotEnvelopes()->pluck('ciphertext');
+        $issues = [];
+
+        try {
+            $tallies = $this->tallyBallots($definition, $ciphertexts);
+        } catch (UnexpectedValueException) {
+            $tallies = null;
+            $issues[] = 'A stored ballot could not be verified.';
+        }
+
+        $metrics = $this->metrics($election);
+        $storedBallots = $ciphertexts->count();
+
+        if ($metrics['ballotsCast'] !== $storedBallots) {
+            $issues[] = "Accepted ballots ({$storedBallots}) do not match recorded voter participation ({$metrics['ballotsCast']}).";
+        }
+
+        if ($storedBallots > $metrics['eligibleVoters']) {
+            $issues[] = "Accepted ballots ({$storedBallots}) exceed the eligible voter register ({$metrics['eligibleVoters']}).";
+        }
+
+        foreach ($tallies ?? [] as $tally) {
+            if ($storedBallots !== $tally['valid'] + $tally['void']) {
+                $issues[] = 'Votes recorded for a position do not account for every accepted ballot.';
+
+                break;
+            }
+        }
+
+        $passed = $issues === [];
+        if (! $passed) {
+            $this->reportIntegrityFailure($election, $issues);
+        }
 
         return [
-            'positions' => $positions->map(fn ($position): array => [
-                'id' => $position->id,
-                'name' => $position->name,
-                'candidates' => $position->candidates->where('verified', true)->map(fn ($candidate): array => [
-                    'id' => $candidate->id,
-                    'name' => $candidate->name,
-                    'specialty' => $candidate->specialty,
-                    'photoUrl' => $candidate->photo_url,
-                ])->values()->all(),
-            ])->values()->all(),
-            'closesAt' => $election?->closes_at?->toIso8601String(),
-            'metrics' => [
-                'membersEnrolled' => $membersEnrolled,
-                'eligibleVoters' => $eligibleVoters,
-                'ballotsCast' => $ballotsCast,
-                'turnout' => $eligibleVoters > 0 ? round($ballotsCast / $eligibleVoters * 100, 1) : 0,
-            ],
-            'tallies' => $tallies,
+            'electionTitle' => $election->title,
+            'reference' => (string) $election->getKey(),
+            'opensAt' => $election->opens_at?->toIso8601String(),
+            'closesAt' => $election->closes_at?->toIso8601String(),
+            'timezone' => $election->timezone ?: 'Africa/Lagos',
+            'publishedAt' => $passed && $election->resultsArePublished() ? $election->closes_at?->toIso8601String() : null,
+            'approvalRule' => $this->definitions->approvalRuleDetails($definition['approvalRule'] ?? null),
+            'metrics' => $metrics,
+            'integrity' => ['passed' => $passed, 'issues' => $issues],
+            'positions' => $passed && $tallies !== null ? $this->describePositions($definition, $tallies, decideOutcomes: true) : [],
         ];
     }
 
     /**
-     * Count encrypted ballots per position. A missing selection is a void vote; a
-     * malformed ballot or a selection outside its position fails the whole count.
+     * Count encrypted ballots for each position in the definition. A malformed
+     * ballot, a response that does not match its position's voting method, or a
+     * missing response fails the whole count; it is never treated as void.
      *
-     * @param  Collection<int, Position>  $positions  Positions with their candidates loaded.
+     * @param  array<string, mixed>  $definition
      * @param  iterable<int, string>  $ciphertexts
-     * @return array<string, array{votes: array<string, int>, valid: int, void: int}>
+     * @return array<string, array{method: string, votes: array<string, int>, yes: int, no: int, valid: int, void: int}>
      *
      * @throws UnexpectedValueException
      */
-    public function tallyBallots(Collection $positions, iterable $ciphertexts): array
+    public function tallyBallots(array $definition, iterable $ciphertexts): array
     {
         $tallies = [];
-
-        foreach ($positions as $position) {
-            $candidateVotes = [];
-            foreach ($position->candidates as $candidate) {
-                $candidateVotes[$candidate->id] = 0;
-            }
-
-            $tallies[$position->id] = [
-                'votes' => $candidateVotes,
+        foreach ($definition['positions'] as $position) {
+            $tallies[$position['id']] = [
+                'method' => $position['method'],
+                'votes' => array_fill_keys($position['candidateIds'], 0),
+                'yes' => 0,
+                'no' => 0,
                 'valid' => 0,
                 'void' => 0,
             ];
@@ -103,26 +161,316 @@ class ElectionResults
             }
 
             if (! is_array($ballot)) {
-                throw new UnexpectedValueException('A stored ballot must contain a position-to-candidate map.');
+                throw new UnexpectedValueException('A stored ballot has an unknown structure.');
             }
 
-            foreach ($positions as $position) {
-                $candidateId = $ballot[$position->id] ?? null;
-                if ($candidateId === null) {
-                    $tallies[$position->id]['void']++;
-
-                    continue;
-                }
-
-                if (! is_string($candidateId) || ! array_key_exists($candidateId, $tallies[$position->id]['votes'])) {
-                    throw new UnexpectedValueException('A stored ballot contains a selection outside its position.');
-                }
-
-                $tallies[$position->id]['votes'][$candidateId]++;
-                $tallies[$position->id]['valid']++;
+            if (($ballot['format'] ?? null) === BallotValidationService::PAYLOAD_FORMAT) {
+                $this->countResponses($definition, $ballot, $tallies);
+            } else {
+                $this->countLegacyBallot($definition, $ballot, $tallies);
             }
         }
 
         return $tallies;
+    }
+
+    /**
+     * Positions with candidate details, vote counts and, when the poll has
+     * closed, outcomes under the frozen rules.
+     *
+     * @param  array<string, mixed>  $definition
+     * @param  array<string, array{method: string, votes: array<string, int>, yes: int, no: int, valid: int, void: int}>  $tallies
+     * @return list<array<string, mixed>>
+     */
+    public function describePositions(array $definition, array $tallies, bool $decideOutcomes): array
+    {
+        $candidates = Candidate::query()
+            ->whereIn('id', collect($definition['positions'])->pluck('candidateIds')->flatten()->all())
+            ->get()
+            ->keyBy(fn (Candidate $candidate): string => (string) $candidate->id);
+        $approvalRule = $definition['approvalRule'] ?? null;
+
+        return collect($definition['positions'])->map(function (array $position) use ($tallies, $candidates, $decideOutcomes, $approvalRule): array {
+            $tally = $tallies[$position['id']];
+            $base = [
+                'id' => $position['id'],
+                'name' => $this->definitions->displayName($position['name']),
+                'method' => $position['method'],
+                'validVotes' => $tally['valid'],
+                'voidVotes' => $tally['void'],
+            ];
+
+            if ($position['method'] === BallotDefinitionService::METHOD_APPROVAL) {
+                $candidate = $candidates->get($position['candidateIds'][0]);
+                $yesPercentage = self::percentage($tally['yes'], $tally['valid']);
+                $noPercentage = self::percentage($tally['no'], $tally['valid']);
+                $outcome = $decideOutcomes ? self::approvalOutcome($tally['yes'], $tally['no'], $approvalRule) : 'provisional';
+
+                return [
+                    ...$base,
+                    'outcome' => $outcome,
+                    'outcomeLabel' => self::outcomeLabel($outcome),
+                    'outcomeNote' => $outcome === 'not_approved' && $tally['yes'] === $tally['no']
+                        ? 'Exactly 50% Yes: the required majority was not reached.'
+                        : null,
+                    'candidates' => [],
+                    'approval' => [
+                        'candidate' => $this->candidateDetails($candidate, $position['candidateIds'][0]),
+                        'yesVotes' => $tally['yes'],
+                        'noVotes' => $tally['no'],
+                        'yesPercentage' => $yesPercentage,
+                        'noPercentage' => $noPercentage,
+                        'yesLabel' => self::formatPercentage($yesPercentage),
+                        'noLabel' => self::formatPercentage($noPercentage),
+                    ],
+                ];
+            }
+
+            $highestVotes = $tally['votes'] === [] ? 0 : max($tally['votes']);
+            $leaders = count(array_filter($tally['votes'], fn (int $votes): bool => $votes === $highestVotes));
+            $outcome = match (true) {
+                ! $decideOutcomes => 'provisional',
+                $tally['valid'] === 0 => 'no_valid_votes',
+                $leaders > 1 => 'tie',
+                default => 'winner',
+            };
+            $order = array_flip($position['candidateIds']);
+            $rows = collect($position['candidateIds'])
+                ->map(function (string $candidateId) use ($tally, $candidates, $highestVotes, $leaders, $decideOutcomes): array {
+                    $votes = $tally['votes'][$candidateId];
+                    $percentage = self::percentage($votes, $tally['valid']);
+                    $isLeader = $tally['valid'] > 0 && $votes === $highestVotes;
+
+                    return [
+                        ...$this->candidateDetails($candidates->get($candidateId), $candidateId),
+                        'votes' => $votes,
+                        'percentage' => $percentage,
+                        'percentageLabel' => self::formatPercentage($percentage),
+                        'isWinner' => $decideOutcomes && $isLeader && $leaders === 1,
+                        'isTied' => $isLeader && $leaders > 1,
+                    ];
+                })
+                ->sort(fn (array $first, array $second): int => [$second['votes'], $order[$first['id']]] <=> [$first['votes'], $order[$second['id']]])
+                ->values()
+                ->all();
+
+            return [
+                ...$base,
+                'outcome' => $outcome,
+                'outcomeLabel' => self::outcomeLabel($outcome),
+                'outcomeNote' => null,
+                'candidates' => $rows,
+                'approval' => null,
+            ];
+        })->values()->all();
+    }
+
+    /**
+     * Strict majority of valid Yes/No votes, decided on whole vote counts.
+     */
+    public static function approvalOutcome(int $yesVotes, int $noVotes, ?string $rule): string
+    {
+        if ($rule !== 'majority_of_valid_votes') {
+            return 'rule_not_confirmed';
+        }
+
+        if ($yesVotes + $noVotes === 0) {
+            return 'no_valid_votes';
+        }
+
+        return $yesVotes > $noVotes ? 'approved' : 'not_approved';
+    }
+
+    public static function outcomeLabel(string $outcome): ?string
+    {
+        return match ($outcome) {
+            'winner' => 'Winner',
+            'tie' => 'Tie — decision pending',
+            'approved' => 'Approved',
+            'not_approved' => 'Not approved',
+            'no_valid_votes' => 'No valid votes',
+            'rule_not_confirmed' => 'Approval rule not confirmed',
+            default => null,
+        };
+    }
+
+    public static function percentage(int $votes, int $total): float
+    {
+        return $total > 0 ? $votes / $total * 100 : 0.0;
+    }
+
+    /**
+     * Format a percentage with at most two decimal places and no trailing zeros.
+     */
+    public static function formatPercentage(float $percentage): string
+    {
+        return rtrim(rtrim(number_format($percentage, 2, '.', ''), '0'), '.').'%';
+    }
+
+    /**
+     * @return array{membersEnrolled: int, eligibleVoters: int, ballotsCast: int, notVoted: int, turnout: float, turnoutLabel: string}
+     */
+    public function metrics(Election $election): array
+    {
+        $membersEnrolled = User::query()->where('role', 'voter')->count();
+        $eligibleVoters = $election->electorEntries()
+            ->where('eligible', true)
+            ->whereHas('user', fn ($query) => $query->where('role', 'voter'))
+            ->count();
+        $ballotsCast = $election->participations()
+            ->where('status', 'submitted')
+            ->whereNotNull('submitted_at')
+            ->count();
+        $turnout = self::percentage($ballotsCast, $eligibleVoters);
+
+        return [
+            'membersEnrolled' => $membersEnrolled,
+            'eligibleVoters' => $eligibleVoters,
+            'ballotsCast' => $ballotsCast,
+            'notVoted' => max(0, $eligibleVoters - $ballotsCast),
+            'turnout' => round($turnout, 2),
+            'turnoutLabel' => self::formatPercentage($turnout),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $definition
+     * @param  array<string, mixed>  $ballot
+     * @param  array<string, array{method: string, votes: array<string, int>, yes: int, no: int, valid: int, void: int}>  $tallies
+     */
+    private function countResponses(array $definition, array $ballot, array &$tallies): void
+    {
+        $responses = $ballot['responses'] ?? null;
+        if (($ballot['definition'] ?? null) !== $definition['fingerprint'] || ! is_array($responses)) {
+            throw new UnexpectedValueException('A stored ballot does not match the frozen ballot definition.');
+        }
+
+        if (count($responses) !== count($definition['positions'])) {
+            throw new UnexpectedValueException('A stored ballot has missing or extra responses.');
+        }
+
+        foreach ($definition['positions'] as $position) {
+            $response = $responses[$position['id']] ?? null;
+            $type = is_array($response) ? ($response['type'] ?? null) : null;
+
+            if ($type === 'abstain' && $position['allowsAbstention']) {
+                $tallies[$position['id']]['void']++;
+
+                continue;
+            }
+
+            if ($type === 'candidate' && $position['method'] === BallotDefinitionService::METHOD_CANDIDATE
+                && is_string($response['candidate'] ?? null)
+                && array_key_exists($response['candidate'], $tallies[$position['id']]['votes'])) {
+                $tallies[$position['id']]['votes'][$response['candidate']]++;
+                $tallies[$position['id']]['valid']++;
+
+                continue;
+            }
+
+            if ($type === 'approval' && $position['method'] === BallotDefinitionService::METHOD_APPROVAL
+                && ($response['candidate'] ?? null) === $position['candidateIds'][0]
+                && in_array($response['answer'] ?? null, ['yes', 'no'], true)) {
+                $tallies[$position['id']][$response['answer']]++;
+                $tallies[$position['id']]['valid']++;
+
+                continue;
+            }
+
+            throw new UnexpectedValueException('A stored ballot contains a response that does not match its position.');
+        }
+    }
+
+    /**
+     * Ballots stored before mixed ballots existed map position ids to a
+     * candidate id, or to null for an abstention.
+     *
+     * @param  array<string, mixed>  $definition
+     * @param  array<string, mixed>  $ballot
+     * @param  array<string, array{method: string, votes: array<string, int>, yes: int, no: int, valid: int, void: int}>  $tallies
+     */
+    private function countLegacyBallot(array $definition, array $ballot, array &$tallies): void
+    {
+        foreach ($definition['positions'] as $position) {
+            if ($position['method'] !== BallotDefinitionService::METHOD_CANDIDATE) {
+                throw new UnexpectedValueException('A stored ballot predates approval voting for this position.');
+            }
+
+            $candidateId = $ballot[$position['id']] ?? null;
+            if ($candidateId === null) {
+                $tallies[$position['id']]['void']++;
+
+                continue;
+            }
+
+            if (! is_string($candidateId) || ! array_key_exists($candidateId, $tallies[$position['id']]['votes'])) {
+                throw new UnexpectedValueException('A stored ballot contains a selection outside its position.');
+            }
+
+            $tallies[$position['id']]['votes'][$candidateId]++;
+            $tallies[$position['id']]['valid']++;
+        }
+    }
+
+    /**
+     * @return array{id: string, name: string, specialty: ?string, photoUrl: ?string}
+     */
+    private function candidateDetails(?Candidate $candidate, string $candidateId): array
+    {
+        return [
+            'id' => $candidateId,
+            'name' => $candidate?->name ?? 'Unavailable candidate',
+            'specialty' => $candidate?->specialty,
+            'photoUrl' => $candidate?->photo_url,
+        ];
+    }
+
+    /**
+     * Record a safe incident (no ballot content) at most once every half hour.
+     *
+     * @param  list<string>  $issues
+     */
+    private function reportIntegrityFailure(Election $election, array $issues): void
+    {
+        if (! Cache::add("results-integrity-alert:{$election->getKey()}", true, now()->addMinutes(30))) {
+            return;
+        }
+
+        Log::critical('Election results integrity check failed; results are withheld.', [
+            'election_id' => $election->getKey(),
+            'issues' => $issues,
+        ]);
+
+        AuditEvent::query()->create([
+            'id' => (string) Str::uuid(),
+            'action' => 'Results integrity check failed',
+            'context' => [
+                'record' => 'Results',
+                'outcome' => 'Failed',
+                'details' => 'Results withheld: '.implode(' ', $issues),
+                'actorName' => 'System',
+                'actorType' => 'System',
+            ],
+            'created_at' => now(),
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function emptySummary(): array
+    {
+        return [
+            'electionTitle' => null,
+            'reference' => null,
+            'opensAt' => null,
+            'closesAt' => null,
+            'timezone' => 'Africa/Lagos',
+            'publishedAt' => null,
+            'approvalRule' => null,
+            'metrics' => ['membersEnrolled' => 0, 'eligibleVoters' => 0, 'ballotsCast' => 0, 'notVoted' => 0, 'turnout' => 0.0, 'turnoutLabel' => '0%'],
+            'integrity' => ['passed' => true, 'issues' => []],
+            'positions' => [],
+        ];
     }
 }

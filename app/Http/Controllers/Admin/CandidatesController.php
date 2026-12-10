@@ -7,6 +7,7 @@ use App\Models\Admin;
 use App\Models\Candidate;
 use App\Models\Election;
 use App\Models\Position;
+use App\Services\BallotDefinitionService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\RedirectResponse;
@@ -46,6 +47,12 @@ class CandidatesController extends Controller
         $ballotPreview = $positions->map(fn (Position $position): array => [
             'id' => $position->getKey(),
             'name' => $position->name,
+            'included' => (bool) ($position->included ?? true),
+            'method' => match (true) {
+                $position->candidates->where('verified', true)->count() >= 2 => BallotDefinitionService::METHOD_CANDIDATE,
+                $position->candidates->where('verified', true)->count() === 1 => BallotDefinitionService::METHOD_APPROVAL,
+                default => 'unresolved',
+            },
             'candidates' => $position->candidates
                 ->where('verified', true)
                 ->map(fn (Candidate $candidate): array => [

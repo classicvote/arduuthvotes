@@ -1,10 +1,14 @@
 import { UserRound } from 'lucide-react';
+import ApprovalStandingCard from './ApprovalStandingCard';
 import CandidateStandingRow from './CandidateStandingRow';
 import { formatCount } from './formatting';
 import type { PositionStanding } from './types';
 
 export default function PositionStandingCard({ position }: { position: PositionStanding }) {
     const headingId = `sa-position-${position.id}`;
+    if (position.method === 'approval_vote' && position.approval) {
+        return <ApprovalStandingCard position={position} />;
+    }
 
     return (
         <section className="sa-card sa-position-card" aria-labelledby={headingId}>
@@ -23,7 +27,7 @@ export default function PositionStandingCard({ position }: { position: PositionS
             )}
             <dl className="sa-position-totals">
                 <div><dt>Valid votes</dt><dd>{formatCount(position.validVotes)}</dd></div>
-                <div><dt>Void votes</dt><dd>{formatCount(position.voidVotes)}</dd></div>
+                <div><dt>Abstentions</dt><dd>{formatCount(position.voidVotes)}</dd></div>
             </dl>
         </section>
     );

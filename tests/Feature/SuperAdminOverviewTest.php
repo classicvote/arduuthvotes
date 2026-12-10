@@ -306,8 +306,10 @@ class SuperAdminOverviewTest extends TestCase
         $this->actingAsAdmin('super_admin')
             ->get('/admin/results')
             ->assertInertia(fn ($page) => $page
-                ->where("resultsData.tallies.{$president->id}.votes.{$okon->id}", 2)
-                ->where("resultsData.tallies.{$president->id}.votes.{$ekanem->id}", 1));
+                ->where('resultsData.positions.0.candidates.0.id', $okon->id)
+                ->where('resultsData.positions.0.candidates.0.votes', 2)
+                ->where('resultsData.positions.0.candidates.1.id', $ekanem->id)
+                ->where('resultsData.positions.0.candidates.1.votes', 1));
     }
 
     public function test_super_admin_viewing_live_standings_is_not_written_to_the_audit_log(): void
