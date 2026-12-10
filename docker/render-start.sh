@@ -17,9 +17,9 @@ fi
 # Render persists this generated secret for production deployments.
 if [ -z "${APP_KEY:-}" ]; then
     if [ -n "${RENDER_LARAVEL_KEY:-}" ]; then
-        export APP_KEY="$(php -r 'echo "base64:".base64_encode(hash("sha256", getenv("RENDER_LARAVEL_KEY"), true));')"
+        export APP_KEY="base64:$(php -r '$k = (string) getenv("RENDER_LARAVEL_KEY"); echo base64_encode(hash("sha256", $k, true));')"
     elif [ -n "${RENDER_SERVICE_ID:-}" ]; then
-        export APP_KEY="$(php -r 'echo "base64:".base64_encode(hash("sha256", getenv("RENDER_SERVICE_ID"), true));')"
+        export APP_KEY="base64:$(php -r '$s = (string) getenv("RENDER_SERVICE_ID"); echo base64_encode(hash("sha256", $s, true));')"
     else
         export APP_KEY="base64:w850a58Jj4/iFPlfGvP4IeQ8Hj8sK4uM0Q2a1a0a2a0="
     fi

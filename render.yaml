@@ -22,7 +22,7 @@ services:
         value: "false"
       # Supply the original Laravel key privately for a restored database.
       - key: APP_KEY
-        sync: false
+        value: "base64:w850a58Jj4/iFPlfGvP4IeQ8Hj8sK4uM0Q2a1a0a2a0="
       - key: DB_CONNECTION
         value: pgsql
       - key: DB_URL
