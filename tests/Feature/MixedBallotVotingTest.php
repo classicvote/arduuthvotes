@@ -240,7 +240,7 @@ class MixedBallotVotingTest extends TestCase
     public function test_an_admin_can_restrict_a_position_to_house_officers_before_voting_starts(): void
     {
         $election = $this->createElection(['opens_at' => null, 'closes_at' => null, 'lifecycle' => 'draft']);
-        $position = $this->createPosition($election, 'House Officer Representative', 1, approved: 2);
+        $position = $this->createPosition($election, 'House Officers Representative', 1, approved: 2);
         $this->assertSame('general', $position->fresh()->voting_scope);
 
         $this->actingAsAdmin('support_admin')
@@ -260,7 +260,7 @@ class MixedBallotVotingTest extends TestCase
     public function test_a_positions_scope_cannot_change_after_voting_starts(): void
     {
         $election = $this->createElection();
-        $position = $this->createPosition($election, 'House Officer Representative', 1, approved: 2);
+        $position = $this->createPosition($election, 'House Officers Representative', 1, approved: 2);
 
         $this->actingAsAdmin('election_admin')
             ->patch("/admin/positions/{$position->id}/scope", ['voting_scope' => 'house_officers_only'])
@@ -309,7 +309,6 @@ class MixedBallotVotingTest extends TestCase
                 'id' => (string) Str::uuid(),
                 'position_id' => $position->id,
                 'name' => "Dr. {$name} Nominee {$index}",
-                'specialty' => 'Anaesthesiology',
                 'display_order' => $index,
                 'verified' => $index <= $approved,
             ]);

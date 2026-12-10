@@ -208,7 +208,7 @@ class DashboardController extends Controller
         $membersQuery = clone $eligibleVotersQuery;
         if ($search = mb_strtolower(trim($filters['q'] ?? ''))) {
             $membersQuery->where(function (Builder $query) use ($search): void {
-                foreach (['first_name', 'last_name', 'email', 'member_id', 'specialty'] as $column) {
+                foreach (['first_name', 'last_name', 'email', 'member_id'] as $column) {
                     $query->orWhereRaw("LOWER({$column}) LIKE ?", ['%'.$search.'%']);
                 }
             });
@@ -230,7 +230,6 @@ class DashboardController extends Controller
                 'id' => $user->getKey(),
                 'name' => $user->fullName(),
                 'email' => $user->email,
-                'specialty' => $user->specialty,
                 'votingStatus' => $user->submitted_participations_count > 0 ? 'voted' : 'not_voted',
             ]);
 

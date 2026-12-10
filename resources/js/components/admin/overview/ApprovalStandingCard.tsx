@@ -23,7 +23,6 @@ export default function ApprovalStandingCard({ position }: { position: PositionS
                 <CandidatePortrait name={approval.candidate.name} photoUrl={approval.candidate.photoUrl} className="sa-candidate-photo" />
                 <span>
                     <strong>{approval.candidate.name}</strong>
-                    <small>{approval.candidate.specialty || 'Specialty not specified'}</small>
                 </span>
                 {position.outcome && position.outcomeLabel && (
                     <span className={`sa-standing-badge sa-approval-outcome is-${position.outcome}`}>{position.outcomeLabel}</span>

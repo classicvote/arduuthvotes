@@ -476,14 +476,13 @@ class ElectionResults
     }
 
     /**
-     * @return array{id: string, name: string, specialty: ?string, photoUrl: ?string}
+     * @return array{id: string, name: string, photoUrl: ?string}
      */
     private function candidateDetails(?Candidate $candidate, string $candidateId): array
     {
         return [
             'id' => $candidateId,
             'name' => $candidate?->name ?? 'Unavailable candidate',
-            'specialty' => $candidate?->specialty,
             'photoUrl' => $candidate?->photo_url,
         ];
     }

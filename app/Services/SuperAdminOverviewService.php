@@ -234,7 +234,6 @@ class SuperAdminOverviewService
             'candidates' => array_map(fn (array $candidate, int $index): array => [
                 'id' => $candidate['id'],
                 'name' => $candidate['name'],
-                'specialty' => $candidate['specialty'],
                 'photoUrl' => $candidate['photoUrl'],
                 'votes' => $candidate['votes'],
                 'percentage' => $candidate['percentage'],

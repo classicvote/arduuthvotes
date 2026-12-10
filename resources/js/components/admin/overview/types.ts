@@ -5,7 +5,6 @@ export type CandidateStandingStatus = 'leading' | 'trailing' | 'tied' | 'awaitin
 export type CandidateStanding = {
     id: string;
     name: string;
-    specialty?: string | null;
     photoUrl: string | null;
     votes: number;
     percentage: number;
@@ -15,7 +14,7 @@ export type CandidateStanding = {
 };
 
 export type ApprovalStanding = {
-    candidate: { id: string; name: string; specialty: string | null; photoUrl?: string | null };
+    candidate: { id: string; name: string; photoUrl?: string | null };
     yesVotes: number;
     noVotes: number;
     yesPercentage: number;

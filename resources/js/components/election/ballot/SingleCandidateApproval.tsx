@@ -16,7 +16,6 @@ export default function SingleCandidateApproval({ candidate, groupName, answer, 
                 <CandidatePortrait name={candidate.name} photoUrl={candidate.photoUrl} className="vb-photo" />
                 <span className="vb-candidate-copy">
                     <strong>{candidate.name}</strong>
-                    <span>{candidate.specialty || 'Specialty not specified'}</span>
                 </span>
             </div>
             <div className="vb-approval-answers">

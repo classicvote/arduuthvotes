@@ -25,6 +25,11 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class MembersController extends Controller
 {
+    /**
+     * Prefix for member IDs generated for individually added members.
+     */
+    private const NEW_MEMBER_ID_PREFIX = 'ARD-2026-';
+
     public function index(Request $request): Response
     {
         $this->authorizeMemberManagement();
@@ -163,6 +168,70 @@ class MembersController extends Controller
                 && $election->opens_at !== null
                 && ! $election->opens_at->isFuture(),
         ]);
+    }
+
+    /**
+     * Add one voter. The member ID is generated in the same sequence the voter
+     * register import uses, and the member goes through password setup on first sign-in.
+     */
+    public function store(Request $request, VoterRegisterImportService $register): RedirectResponse
+    {
+        $this->authorizeMemberManagement();
+        if (is_string($request->input('email'))) {
+            $request->merge(['email' => Str::lower(trim($request->input('email')))]);
+        }
+
+        $validated = $request->validate([
+            'first_name' => ['required', 'string', 'max:255'],
+            'last_name' => ['required', 'string', 'max:255'],
+            'email' => ['required', 'email:rfc', 'max:255'],
+            'member_type' => ['required', Rule::in(array_keys(User::MEMBER_TYPES))],
+            'eligible' => ['required', 'boolean'],
+        ]);
+
+        $user = DB::transaction(function () use ($validated, $register): User {
+            $election = Election::query()->where('year', 2026)->lockForUpdate()->first();
+            if (! $election || ($election->opens_at !== null && ! $election->opens_at->isFuture())) {
+                throw ValidationException::withMessages([
+                    'eligible' => 'Members cannot be added to the register after the poll opens.',
+                ]);
+            }
+
+            if (User::query()->whereRaw('LOWER(email) = ?', [$validated['email']])->lockForUpdate()->exists()) {
+                throw ValidationException::withMessages([
+                    'email' => 'This email is already registered to another user.',
+                ]);
+            }
+
+            $user = new User;
+            $user->forceFill([
+                'first_name' => $validated['first_name'],
+                'last_name' => $validated['last_name'],
+                'email' => $validated['email'],
+                'member_id' => self::NEW_MEMBER_ID_PREFIX.str_pad((string) $register->nextMemberNumber(self::NEW_MEMBER_ID_PREFIX), 3, '0', STR_PAD_LEFT),
+                'role' => 'voter',
+                'member_type' => $validated['member_type'],
+                'password' => Str::password(48),
+                'must_change_password' => true,
+            ])->save();
+
+            ElectorEntry::query()->create([
+                'id' => (string) Str::uuid(),
+                'election_id' => $election->getKey(),
+                'user_id' => $user->getKey(),
+                'member_id' => $user->member_id,
+                'eligible' => (bool) $validated['eligible'],
+            ]);
+
+            $this->auditIdentityChange($user, 'member.created', [
+                'member_type' => $validated['member_type'],
+                'eligible' => (bool) $validated['eligible'],
+            ]);
+
+            return $user;
+        });
+
+        return back()->with('member_message', "Dr. {$user->first_name} {$user->last_name} was added with member ID {$user->member_id}.");
     }
 
     public function previewImport(Request $request, MemberImportService $importer): RedirectResponse

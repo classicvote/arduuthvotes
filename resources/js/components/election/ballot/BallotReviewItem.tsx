@@ -21,7 +21,7 @@ export default function BallotReviewItem({ position, response, onChange }: Ballo
             <div className="vb-review-copy">
                 <span className="vb-badge">{position.name}</span>
                 <strong>{candidate?.name ?? (abstained ? 'Abstained' : 'Not yet selected')}</strong>
-                <span>{candidate ? (candidate.specialty || 'Specialty not specified') : abstained ? 'No vote for this position.' : 'Return to the ballot to respond.'}</span>
+                {!candidate && <span>{abstained ? 'No vote for this position.' : 'Return to the ballot to respond.'}</span>}
             </div>
             {candidate ? (
                 <span className="vb-review-response">

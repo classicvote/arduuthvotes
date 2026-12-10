@@ -75,7 +75,6 @@ class AdminCandidatesTest extends TestCase
         $this->authenticateElectionAdmin()
             ->post('/admin/candidates', [
                 'name' => 'aMINA aDE',
-                'specialty' => 'Public Health',
                 'position_id' => $position->getKey(),
                 'photo' => $photo,
             ])
@@ -84,7 +83,6 @@ class AdminCandidatesTest extends TestCase
         $candidate = Candidate::query()->where('name', 'Amina Ade')->firstOrFail();
         $this->assertSame('Amina Ade', $candidate->name);
         $this->assertSame($position->getKey(), $candidate->position_id);
-        $this->assertSame('Public Health', $candidate->specialty);
         $this->assertSame(1, $candidate->display_order);
         $this->assertFalse($candidate->verified);
         $this->assertNotNull($candidate->photo_path);
@@ -197,7 +195,6 @@ class AdminCandidatesTest extends TestCase
         $this->authenticateElectionAdmin()
             ->patch('/admin/candidates/'.$candidate->getKey(), [
                 'name' => 'aMINA aDE UPDATED',
-                'specialty' => 'Community Medicine',
                 'position_id' => $secretary->getKey(),
             ])
             ->assertRedirect();
@@ -206,7 +203,6 @@ class AdminCandidatesTest extends TestCase
             'id' => $candidate->getKey(),
             'position_id' => $secretary->getKey(),
             'name' => 'Amina Ade Updated',
-            'specialty' => 'Community Medicine',
             'display_order' => 2,
             'verified' => true,
         ]);
@@ -221,14 +217,13 @@ class AdminCandidatesTest extends TestCase
         $photoPath = 'candidates/amina.png';
         Storage::disk('public')->put($photoPath, 'candidate-photo');
         $candidate->forceFill([
-            'specialty' => 'Public Health',
             'photo_path' => $photoPath,
         ])->save();
 
         $this->authenticateElectionAdmin()
             ->from('/admin/candidates')
             ->patch('/admin/candidates/'.$candidate->getKey(), [
-                'specialty' => 'Community Medicine',
+                'name' => 'Amina Renamed',
             ])
             ->assertRedirect('/admin/candidates')
             ->assertSessionHasNoErrors();
@@ -236,8 +231,7 @@ class AdminCandidatesTest extends TestCase
         $this->assertDatabaseHas('candidates', [
             'id' => $candidate->getKey(),
             'position_id' => $position->getKey(),
-            'name' => 'Amina Ade',
-            'specialty' => 'Community Medicine',
+            'name' => 'Amina Renamed',
             'display_order' => 1,
             'photo_path' => $photoPath,
             'verified' => false,
@@ -254,7 +248,6 @@ class AdminCandidatesTest extends TestCase
         $oldPhotoPath = 'candidates/old-photo.png';
         Storage::disk('public')->put($oldPhotoPath, 'old-photo');
         $candidate->forceFill([
-            'specialty' => 'Public Health',
             'photo_path' => $oldPhotoPath,
         ])->save();
 
@@ -270,7 +263,6 @@ class AdminCandidatesTest extends TestCase
 
         $updatedCandidate = $candidate->fresh();
         $this->assertSame('Amina Updated', $updatedCandidate->name);
-        $this->assertSame('Public Health', $updatedCandidate->specialty);
         $this->assertSame($position->getKey(), $updatedCandidate->position_id);
         $this->assertTrue($updatedCandidate->verified);
         $this->assertNotSame($oldPhotoPath, $updatedCandidate->photo_path);
@@ -725,7 +717,6 @@ class AdminCandidatesTest extends TestCase
             'id' => (string) Str::uuid(),
             'position_id' => $position->getKey(),
             'name' => $name,
-            'specialty' => null,
             'display_order' => $displayOrder,
             'verified' => $verified,
         ]);

@@ -3,7 +3,6 @@ export type ResultOutcome = 'winner' | 'tie' | 'no_valid_votes' | 'approved' | '
 export type ResultCandidate = {
     id: string;
     name: string;
-    specialty: string | null;
     photoUrl?: string | null;
     votes: number;
     percentage: number;
@@ -13,7 +12,7 @@ export type ResultCandidate = {
 };
 
 export type ApprovalResult = {
-    candidate: { id: string; name: string; specialty: string | null; photoUrl?: string | null };
+    candidate: { id: string; name: string; photoUrl?: string | null };
     yesVotes: number;
     noVotes: number;
     yesPercentage: number;

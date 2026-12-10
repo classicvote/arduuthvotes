@@ -559,7 +559,10 @@ class VoterRegisterImportService
         }
     }
 
-    private function nextMemberNumber(string $prefix): int
+    /**
+     * The next unused sequence number for member IDs that start with the prefix.
+     */
+    public function nextMemberNumber(string $prefix): int
     {
         $highest = User::query()
             ->where('member_id', 'like', $prefix.'%')

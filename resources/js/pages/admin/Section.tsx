@@ -16,7 +16,6 @@ type ParticipationRow = {
     id: number;
     name: string;
     email: string;
-    specialty: string | null;
     votingStatus: 'voted' | 'not_voted';
 };
 
@@ -109,7 +108,6 @@ type AuditEventData = {
 type CandidateData = {
     id: string;
     name: string;
-    specialty: string | null;
     photoUrl: string | null;
     positionId: string;
     positionName: string;
@@ -128,7 +126,7 @@ type CandidatePreviewPosition = {
     name: string;
     included?: boolean;
     method?: 'candidate_selection' | 'approval_vote' | 'unresolved';
-    candidates: Pick<CandidateData, 'id' | 'name' | 'specialty' | 'photoUrl'>[];
+    candidates: Pick<CandidateData, 'id' | 'name' | 'photoUrl'>[];
 };
 
 type CandidateMetrics = {
@@ -375,8 +373,7 @@ function CandidatesSection({
     const filteredCandidates = candidates.filter((candidate) => {
         const searchText = search.trim().toLocaleLowerCase();
         const matchesSearch = searchText === ''
-            || candidate.name.toLocaleLowerCase().includes(searchText)
-            || (candidate.specialty ?? '').toLocaleLowerCase().includes(searchText);
+            || candidate.name.toLocaleLowerCase().includes(searchText);
         const matchesPosition = positionFilter === 'all' || candidate.positionId === positionFilter;
         const matchesStatus = statusFilter === 'all'
             || (statusFilter === 'approved' && candidate.verified)
@@ -573,7 +570,7 @@ function CandidatesSection({
                             type="search"
                             value={search}
                             onChange={(event) => setSearch(event.currentTarget.value)}
-                            placeholder="Search name or specialty"
+                            placeholder="Search candidate name"
                         />
                     </label>
                     <label className="candidates-filter">
@@ -641,7 +638,6 @@ function CandidatesSection({
                             <tr>
                                 <th scope="col"><span className="sr-only">Select</span></th>
                                 <th scope="col">Candidate</th>
-                                <th scope="col">Specialty</th>
                                 <th scope="col">Position</th>
                                 <th scope="col">Status</th>
                                 <th scope="col">Actions</th>
@@ -669,7 +665,6 @@ function CandidatesSection({
                                             <strong>{candidate.name}</strong>
                                         </div>
                                     </td>
-                                    <td>{candidate.specialty || 'Not specified'}</td>
                                     <td>{candidate.positionName}</td>
                                     <td><CandidateStatus verified={candidate.verified} /></td>
                                     <td>
@@ -774,7 +769,6 @@ function CandidatesSection({
                                     <span>Select for status update</span>
                                 </label>
                                 <h4>{candidate.name}</h4>
-                                <p>{candidate.specialty || 'Specialty not specified'}</p>
                                 <p><strong>Position:</strong> {candidate.positionName}</p>
                                 <div className="candidates-mobile-status"><strong>Status:</strong><CandidateStatus verified={candidate.verified} /></div>
                                 {candidate.verified ? (
@@ -972,7 +966,6 @@ function CandidateEditorModal({
 }) {
     const form = useForm({
         name: candidate?.name ?? '',
-        specialty: candidate?.specialty ?? '',
         position_id: candidate?.positionId ?? positions[0]?.id ?? '',
         photo: null as File | null,
     });
@@ -1066,16 +1059,6 @@ function CandidateEditorModal({
                             {form.errors.name && <small role="alert">{form.errors.name}</small>}
                         </label>
                         <label className="candidate-form-field">
-                            <span>Specialty</span>
-                            <input
-                                type="text"
-                                value={form.data.specialty}
-                                onChange={(event) => form.setData('specialty', event.currentTarget.value)}
-                                maxLength={255}
-                            />
-                            {form.errors.specialty && <small role="alert">{form.errors.specialty}</small>}
-                        </label>
-                        <label className="candidate-form-field">
                             <span>Position</span>
                             <select
                                 value={form.data.position_id}
@@ -1147,7 +1130,6 @@ function CandidateDetailsModal({
                     <CandidatePortrait name={candidate.name} photoUrl={candidate.photoUrl} className="candidate-details-portrait" />
                     <div className="candidate-details-copy">
                         <h3>{candidate.name}</h3>
-                        <p>{candidate.specialty || 'Specialty not specified'}</p>
                         <p><strong>Position:</strong> {candidate.positionName}</p>
                         <div><strong>Status:</strong><CandidateStatus verified={candidate.verified} /></div>
                     </div>
@@ -1256,7 +1238,7 @@ function BallotPreviewModal({
                                     {position.candidates.map((candidate) => (
                                         <article key={candidate.id}>
                                             <CandidatePortrait name={candidate.name} photoUrl={candidate.photoUrl} className="candidate-preview-portrait" />
-                                            <span><strong>{candidate.name}</strong><small>{candidate.specialty || 'Specialty not specified'}</small></span>
+                                            <span><strong>{candidate.name}</strong></span>
                                         </article>
                                     ))}
                                 </div>
@@ -3150,7 +3132,6 @@ function ParticipationSection({
                             <thead>
                                 <tr>
                                     <th scope="col">Member</th>
-                                    <th scope="col">Specialty</th>
                                     <th scope="col">Voting status</th>
                                 </tr>
                             </thead>
@@ -3163,7 +3144,6 @@ function ParticipationSection({
                                                 <span><strong>{voter.name}</strong><small>{voter.email}</small></span>
                                             </div>
                                         </td>
-                                        <td>{voter.specialty || '—'}</td>
                                         <td><ParticipationStatus status={voter.votingStatus} /></td>
                                     </tr>
                                 ))}
@@ -3178,10 +3158,6 @@ function ParticipationSection({
                                 <div className="participation-mobile-identity">
                                     <span className="participation-avatar" aria-hidden="true">{initials(voter.name)}</span>
                                     <span><strong>{voter.name}</strong><small>{voter.email}</small></span>
-                                </div>
-                                <div className="participation-mobile-details">
-                                    <span>Specialty</span>
-                                    <strong>{voter.specialty || 'Not specified'}</strong>
                                 </div>
                                 <div className="participation-mobile-details">
                                     <span>Voting status</span>

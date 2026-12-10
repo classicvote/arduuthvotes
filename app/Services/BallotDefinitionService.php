@@ -205,7 +205,6 @@ class BallotDefinitionService
                     ->map(fn (Candidate $candidate): array => [
                         'id' => (string) $candidate->id,
                         'name' => $candidate->name,
-                        'specialty' => $candidate->specialty,
                         'photoUrl' => $candidate->photo_url,
                     ])->values()->all();
                 $name = $this->displayName($position['name']);

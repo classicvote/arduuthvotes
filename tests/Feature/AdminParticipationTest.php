@@ -44,6 +44,7 @@ class AdminParticipationTest extends TestCase
         $this->assertSame(2, $response->inertiaProps('participants.total'));
         $this->assertSame(['voted', 'not_voted'], array_column($response->inertiaProps('participants.data'), 'votingStatus'));
         $this->assertSame('Amina Member', $response->inertiaProps('participants.data.0.name'));
+        $this->assertArrayNotHasKey('specialty', $response->inertiaProps('participants.data.0'));
     }
 
     public function test_participation_page_handles_an_election_that_has_not_been_created(): void

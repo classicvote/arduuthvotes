@@ -259,7 +259,6 @@ class ElectionResultsCalculationTest extends TestCase
                     'id' => (string) Str::uuid(),
                     'position_id' => $position->id,
                     'name' => "Dr. {$name} Candidate {$candidateOrder}",
-                    'specialty' => 'Internal Medicine',
                     'display_order' => $candidateOrder,
                     'verified' => true,
                 ]);

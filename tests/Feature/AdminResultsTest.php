@@ -31,10 +31,10 @@ class AdminResultsTest extends TestCase
     {
         $election = $this->createElection();
         $president = $this->createPosition($election, 'President', 1);
-        $winner = $this->createCandidate($president, 'Dr. Amina Ade', 'Community Medicine', 1);
-        $runnerUp = $this->createCandidate($president, 'Dr. Bola Bello', 'Paediatrics', 2);
+        $winner = $this->createCandidate($president, 'Dr. Amina Ade', 1);
+        $runnerUp = $this->createCandidate($president, 'Dr. Bola Bello', 2);
         $treasurer = $this->createPosition($election, 'Treasurer', 2);
-        $treasurerCandidate = $this->createCandidate($treasurer, 'Dr. Chidi Obi', 'Surgery', 1);
+        $treasurerCandidate = $this->createCandidate($treasurer, 'Dr. Chidi Obi', 1);
         $voters = [
             $this->createVoter('ARD-RESULT-001'),
             $this->createVoter('ARD-RESULT-002'),
@@ -83,7 +83,7 @@ class AdminResultsTest extends TestCase
             'lifecycle' => 'open',
         ]);
         $position = $this->createPosition($election, 'President', 1);
-        $candidate = $this->createCandidate($position, 'Dr. Amina Ade', 'Community Medicine', 1);
+        $candidate = $this->createCandidate($position, 'Dr. Amina Ade', 1);
         $voter = $this->createVoter('ARD-RESULT-004');
         $this->recordBallot($election, $voter, [$position->getKey() => $candidate->getKey()]);
 
@@ -203,13 +203,12 @@ class AdminResultsTest extends TestCase
         ]);
     }
 
-    private function createCandidate(Position $position, string $name, string $specialty, int $displayOrder): Candidate
+    private function createCandidate(Position $position, string $name, int $displayOrder): Candidate
     {
         return Candidate::query()->create([
             'id' => (string) Str::uuid(),
             'position_id' => $position->getKey(),
             'name' => $name,
-            'specialty' => $specialty,
             'display_order' => $displayOrder,
             'verified' => true,
         ]);

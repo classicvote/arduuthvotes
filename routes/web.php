@@ -38,6 +38,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
 
         Route::get('/overview', [AdminDashboardController::class, 'overview'])->name('overview');
         Route::get('/members', [AdminMembersController::class, 'index'])->name('members');
+        Route::post('/members', [AdminMembersController::class, 'store'])->name('members.store');
         Route::post('/members/import/preview', [AdminMembersController::class, 'previewImport'])->name('members.import.preview');
         Route::post('/members/import/confirm', [AdminMembersController::class, 'confirmImport'])->name('members.import.confirm');
         Route::post('/members/import/cancel', [AdminMembersController::class, 'cancelImport'])->name('members.import.cancel');

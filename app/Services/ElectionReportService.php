@@ -167,7 +167,7 @@ class ElectionReportService
         $summary->freezePane('A4');
 
         $contested = $spreadsheet->createSheet()->setTitle('Contested Positions');
-        $this->writeHeader($contested, 1, ['Position', 'Candidate', 'Specialty', 'Votes', 'Percentage', 'Valid votes', 'Void votes', 'Outcome']);
+        $this->writeHeader($contested, 1, ['Position', 'Candidate', 'Votes', 'Percentage', 'Valid votes', 'Void votes', 'Outcome']);
         $row = 2;
         foreach ($results['positions'] as $position) {
             if ($position['method'] !== BallotDefinitionService::METHOD_CANDIDATE) {
@@ -179,7 +179,6 @@ class ElectionReportService
                 $this->writeRow($contested, $row++, [
                     [$position['name'], DataType::TYPE_STRING],
                     [$candidate['name'], DataType::TYPE_STRING],
-                    [(string) ($candidate['specialty'] ?? ''), DataType::TYPE_STRING],
                     [$candidate['votes'], DataType::TYPE_NUMERIC],
                     [$candidate['percentage'] / 100, DataType::TYPE_NUMERIC],
                     [$position['validVotes'], DataType::TYPE_NUMERIC],
@@ -188,10 +187,10 @@ class ElectionReportService
                 ]);
             }
         }
-        $this->finishTable($contested, 'H', $row - 1, ['E'], [28, 28, 26, 10, 12, 12, 12, 16]);
+        $this->finishTable($contested, 'G', $row - 1, ['D'], [28, 28, 10, 12, 12, 12, 16]);
 
         $approvals = $spreadsheet->createSheet()->setTitle('Approval Positions');
-        $this->writeHeader($approvals, 1, ['Position', 'Candidate', 'Specialty', 'Yes votes', 'No votes', 'Yes percentage', 'No percentage', 'Valid votes', 'Void votes', 'Required threshold', 'Outcome']);
+        $this->writeHeader($approvals, 1, ['Position', 'Candidate', 'Yes votes', 'No votes', 'Yes percentage', 'No percentage', 'Valid votes', 'Void votes', 'Required threshold', 'Outcome']);
         $row = 2;
         foreach ($results['positions'] as $position) {
             if ($position['method'] !== BallotDefinitionService::METHOD_APPROVAL) {
@@ -202,7 +201,6 @@ class ElectionReportService
             $this->writeRow($approvals, $row++, [
                 [$position['name'], DataType::TYPE_STRING],
                 [$approval['candidate']['name'], DataType::TYPE_STRING],
-                [(string) ($approval['candidate']['specialty'] ?? ''), DataType::TYPE_STRING],
                 [$approval['yesVotes'], DataType::TYPE_NUMERIC],
                 [$approval['noVotes'], DataType::TYPE_NUMERIC],
                 [$approval['yesPercentage'] / 100, DataType::TYPE_NUMERIC],
@@ -213,7 +211,7 @@ class ElectionReportService
                 [(string) $position['outcomeLabel'], DataType::TYPE_STRING],
             ]);
         }
-        $this->finishTable($approvals, 'K', $row - 1, ['F', 'G'], [28, 28, 26, 11, 11, 15, 15, 12, 12, 30, 28]);
+        $this->finishTable($approvals, 'J', $row - 1, ['E', 'F'], [28, 28, 11, 11, 15, 15, 12, 12, 30, 28]);
 
         $reconciliation = $spreadsheet->createSheet()->setTitle('Reconciliation');
         $this->writeHeader($reconciliation, 1, ['Position', 'Voting method', 'Valid votes', 'Void votes', 'Accounted ballots', 'Total ballots cast', 'Reconciliation status']);
@@ -291,7 +289,7 @@ class ElectionReportService
         $pdf->text($left, $y + 20, $position['name'], 12, true, self::HEADING);
         $pdf->text(self::MARGIN + $width - 12, $y + 20, (string) ($position['outcomeLabel'] ?? ''), 9, true, self::MUTED, 'right');
 
-        $columns = ['Candidate' => $left, 'Specialty' => $left + 170, 'Votes' => $left + 330, '%' => $left + 385, 'Outcome' => $left + 430];
+        $columns = ['Candidate' => $left, 'Votes' => $left + 330, '%' => $left + 385, 'Outcome' => $left + 430];
         foreach ($columns as $label => $x) {
             $pdf->text($x, $y + 38, $label, 8, true, self::MUTED);
         }
@@ -302,8 +300,7 @@ class ElectionReportService
                 $pdf->rect($left - 6, $rowY - 12, $width - 12, $rowHeight - 2, self::LIME);
             }
 
-            $pdf->text($columns['Candidate'], $rowY, $this->truncate($pdf, $candidate['name'], 160, 9.5, true), 9.5, true, self::TEXT);
-            $pdf->text($columns['Specialty'], $rowY, $this->truncate($pdf, (string) ($candidate['specialty'] ?? '—'), 150, 9), 9, false, self::MUTED);
+            $pdf->text($columns['Candidate'], $rowY, $this->truncate($pdf, $candidate['name'], 320, 9.5, true), 9.5, true, self::TEXT);
             $pdf->text($columns['Votes'], $rowY, number_format($candidate['votes']), 9.5, true, self::TEXT);
             $pdf->text($columns['%'], $rowY, $candidate['percentageLabel'], 9.5, true, self::HEADING);
             $pdf->text($columns['Outcome'], $rowY, $candidate['isWinner'] ? 'Winner' : ($candidate['isTied'] ? 'Tied' : ''), 9, true, self::HEADING);
@@ -333,7 +330,7 @@ class ElectionReportService
         $badgeWidth = $pdf->measure($badge, 9, true) + 16;
         $pdf->rect(self::MARGIN + $width - 12 - $badgeWidth, $y + 8, $badgeWidth, 17, $badgeFill);
         $pdf->text(self::MARGIN + $width - 20, $y + 20, $badge, 9, true, self::HEADING, 'right');
-        $pdf->text($left, $y + 38, $approval['candidate']['name'].' · '.($approval['candidate']['specialty'] ?? 'Specialty not specified'), 9.5, false, self::TEXT);
+        $pdf->text($left, $y + 38, $approval['candidate']['name'], 9.5, false, self::TEXT);
 
         foreach ([['Yes', $approval['yesVotes'], $approval['yesLabel']], ['No', $approval['noVotes'], $approval['noLabel']]] as $index => [$label, $votes, $share]) {
             $rowY = $y + 58 + $index * 18;
