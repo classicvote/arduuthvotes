@@ -35,7 +35,8 @@ mkdir -p storage/app/public storage/framework/cache/data storage/framework/sessi
 chmod -R 777 storage bootstrap/cache
 
 if [ "${1:-}" = migrate ]; then
-    exec php artisan migrate --force
+    php artisan migrate --force
+    exit 0
 fi
 
 chown -R www-data:www-data storage bootstrap/cache
