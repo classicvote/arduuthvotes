@@ -2165,6 +2165,10 @@ a { color: inherit; }
 .positions-inclusion-button.is-excluded { background:var(--green-700); color:#fff; }
 .positions-inclusion-button:disabled { opacity:.6; cursor:wait; }
 .positions-mobile-card .positions-inclusion-button { min-height:44px; width:100%; margin-top:8px; }
+.positions-scope-button { min-height:36px; border:1.5px solid #b06a00; border-radius:8px; background:#fff; padding:0 12px; color:#6b4300; font-size:13px; font-weight:800; cursor:pointer; }
+.positions-scope-button.is-restricted { background:#fdf0d5; }
+.positions-scope-button:disabled { opacity:.6; cursor:wait; }
+.positions-mobile-card .positions-scope-button { min-height:44px; width:100%; margin-top:8px; }
 .positions-inclusion-error,.positions-readiness-warning { display:flex; align-items:flex-start; gap:8px; margin:0 0 12px; border-radius:9px; padding:10px 12px; font-size:14px; line-height:1.45; }
 .positions-inclusion-error { background:#FEF3F2; color:#912018; }
 .positions-readiness-warning { background:#FFF7E8; color:#6d3519; }

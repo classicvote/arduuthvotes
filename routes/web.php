@@ -16,6 +16,7 @@ use App\Http\Controllers\ResultsController;
 use App\Http\Controllers\SubmitBallotController;
 use App\Models\Election;
 use App\Services\BallotDefinitionService;
+use App\Services\BallotStyleService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -46,6 +47,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::delete('/members/{user}', [AdminMembersController::class, 'destroy'])->name('members.destroy');
         Route::get('/positions', fn () => app(AdminDashboardController::class)->page('positions'))->name('positions');
         Route::patch('/positions/{position}/inclusion', [AdminPositionsController::class, 'updateInclusion'])->name('positions.inclusion');
+        Route::patch('/positions/{position}/scope', [AdminPositionsController::class, 'updateScope'])->name('positions.scope');
         Route::get('/candidates', [AdminCandidatesController::class, 'index'])->name('candidates');
         Route::post('/candidates', [AdminCandidatesController::class, 'store'])->name('candidates.store');
         Route::delete('/candidates/{candidate}', [AdminCandidatesController::class, 'destroy'])->name('candidates.destroy');
@@ -80,18 +82,21 @@ Route::prefix('admin')->name('admin.')->group(function () {
     });
 });
 
-$ballotForVoter = static function (): array {
+$ballotForVoter = static function (Request $request): array {
     $election = Election::query()->where('year', 2026)->first();
     if (! $election) {
         return ['version' => '', 'approvalRule' => null, 'positions' => []];
     }
 
     $definitions = app(BallotDefinitionService::class);
+    $styles = app(BallotStyleService::class);
     $definition = $election->isAcceptingBallots()
         ? $definitions->freezeForVoting($election)
         : $definitions->forElection($election);
 
-    return $definitions->presentForVoter($definition);
+    $allowedScopes = $styles->allowedScopes($styles->styleForUser($request->user()));
+
+    return $definitions->presentForVoter($definition, $allowedScopes);
 };
 
 $redirectCompletedVoter = static function (Request $request): ?RedirectResponse {
@@ -202,7 +207,7 @@ Route::get('/ballot', function (Request $request) use ($ballotForVoter, $redirec
         return redirect('/election-rules');
     }
 
-    return Inertia::render('election/Ballot', ['ballot' => $ballotForVoter()]);
+    return Inertia::render('election/Ballot', ['ballot' => $ballotForVoter($request)]);
 })->middleware(['election.window', 'auth', 'cache.headers:private;no_store;no_cache;must_revalidate']);
 Route::get('/review', function (Request $request) use ($ballotForVoter, $redirectCompletedVoter) {
     if ($redirect = $redirectCompletedVoter($request)) {
@@ -217,7 +222,7 @@ Route::get('/review', function (Request $request) use ($ballotForVoter, $redirec
         return redirect('/election-rules');
     }
 
-    return Inertia::render('election/Review', ['ballot' => $ballotForVoter()]);
+    return Inertia::render('election/Review', ['ballot' => $ballotForVoter($request)]);
 })->middleware(['election.window', 'auth', 'cache.headers:private;no_store;no_cache;must_revalidate']);
 Route::get('/success', function (Request $request) {
     $election = Election::query()->where('year', 2026)->first();

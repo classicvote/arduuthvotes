@@ -6,6 +6,7 @@ use App\Models\Election;
 use App\Models\Participation;
 use App\Models\User;
 use App\Services\BallotDefinitionService;
+use App\Services\BallotStyleService;
 use App\Services\BallotValidationService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -23,6 +24,7 @@ class SubmitBallotController extends Controller
         Request $request,
         BallotDefinitionService $definitions,
         BallotValidationService $validator,
+        BallotStyleService $styles,
     ): RedirectResponse {
         $unexpectedFields = array_diff(array_keys($request->except(['_token', '_method'])), self::ALLOWED_FIELDS);
         if ($unexpectedFields !== []) {
@@ -61,7 +63,9 @@ class SubmitBallotController extends Controller
         $this->ensureVoterIsOnTheRegister($election, $user);
 
         $definition = $definitions->freezeForVoting($election);
-        $payload = $validator->validate($definition, $validated['responses'], $validated['ballot_version']);
+        $style = $styles->styleForUser($user);
+        $stylePositions = $styles->positionsForStyle($definition, $style);
+        $payload = $validator->validate($definition, $stylePositions, $style, $validated['responses'], $validated['ballot_version']);
         $ciphertext = Crypt::encryptString(json_encode($payload, JSON_THROW_ON_ERROR));
 
         $committed = DB::transaction(function () use ($election, $user, $ciphertext, $acknowledgement, $definition): bool {

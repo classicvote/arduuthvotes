@@ -47,13 +47,14 @@ class SubmitBallotControllerTest extends TestCase
         $this->assertDatabaseCount('ballot_envelopes', 1);
         $envelope = BallotEnvelope::query()->firstOrFail();
         $stored = json_decode(Crypt::decryptString($envelope->ciphertext), true, 512, JSON_THROW_ON_ERROR);
-        $this->assertSame(2, $stored['format']);
+        $this->assertSame(3, $stored['format']);
         $this->assertSame($version, $stored['definition']);
+        $this->assertSame('general', $stored['style']);
         $this->assertSame([
             $positions[0]->id => ['type' => 'candidate', 'candidate' => $candidates[0]->id],
             $positions[1]->id => ['type' => 'abstain'],
         ], $stored['responses']);
-        $this->assertSame(['format', 'definition', 'responses'], array_keys($stored));
+        $this->assertSame(['format', 'definition', 'style', 'responses'], array_keys($stored));
 
         $this->from('/review')
             ->actingAs($voter)

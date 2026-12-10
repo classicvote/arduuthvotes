@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Candidate;
 use App\Models\Election;
+use App\Models\Position;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -18,7 +19,7 @@ use Illuminate\Support\Str;
  * included position with no approved candidate is unresolved and blocks
  * scheduling until it is excluded or a candidate is approved.
  *
- * @phpstan-type DefinitionPosition array{id: string, name: string, method: string, allowsAbstention: bool, candidateIds: list<string>}
+ * @phpstan-type DefinitionPosition array{id: string, name: string, method: string, allowsAbstention: bool, scope: string, candidateIds: list<string>}
  * @phpstan-type BallotDefinition array{
  *     schema: int,
  *     electionId: string,
@@ -120,6 +121,9 @@ class BallotDefinitionService
                 'name' => $position->name,
                 'method' => $legacy || count($candidateIds) >= 2 ? self::METHOD_CANDIDATE : self::METHOD_APPROVAL,
                 'allowsAbstention' => true,
+                'scope' => $legacy
+                    ? Position::SCOPE_GENERAL
+                    : (in_array($position->voting_scope, array_keys(Position::VOTING_SCOPES), true) ? $position->voting_scope : Position::SCOPE_GENERAL),
                 'candidateIds' => $candidateIds,
             ];
         }
@@ -168,22 +172,33 @@ class BallotDefinitionService
     }
 
     /**
-     * The definition with candidate display details, for ballot pages.
+     * The definition with candidate display details, for ballot pages. When a
+     * ballot style's allowed scopes are given, only the positions that style
+     * votes on are returned, so a Member never receives a House-Officers-only
+     * position.
      *
      * @param  BallotDefinition  $definition
+     * @param  list<string>|null  $allowedScopes
      * @return array{version: string, approvalRule: ?array{key: string, label: string, description: string}, positions: list<array<string, mixed>>}
      */
-    public function presentForVoter(array $definition): array
+    public function presentForVoter(array $definition, ?array $allowedScopes = null): array
     {
+        $positions = $allowedScopes === null
+            ? $definition['positions']
+            : array_values(array_filter(
+                $definition['positions'],
+                fn (array $position): bool => in_array($position['scope'] ?? Position::SCOPE_GENERAL, $allowedScopes, true),
+            ));
+
         $candidates = Candidate::query()
-            ->whereIn('id', collect($definition['positions'])->pluck('candidateIds')->flatten()->all())
+            ->whereIn('id', collect($positions)->pluck('candidateIds')->flatten()->all())
             ->get()
             ->keyBy(fn (Candidate $candidate): string => (string) $candidate->id);
 
         return [
             'version' => $definition['fingerprint'],
             'approvalRule' => $this->approvalRuleDetails($definition['approvalRule'] ?? null),
-            'positions' => collect($definition['positions'])->map(function (array $position) use ($candidates): array {
+            'positions' => collect($positions)->map(function (array $position) use ($candidates): array {
                 $positionCandidates = collect($position['candidateIds'])
                     ->map(fn (string $id): ?Candidate => $candidates->get($id))
                     ->filter()
@@ -200,6 +215,7 @@ class BallotDefinitionService
                     'name' => $name,
                     'method' => $position['method'],
                     'allowsAbstention' => $position['allowsAbstention'],
+                    'scope' => $position['scope'] ?? Position::SCOPE_GENERAL,
                     'candidates' => $positionCandidates,
                     'question' => $position['method'] === self::METHOD_APPROVAL && isset($positionCandidates[0])
                         ? "Do you approve {$positionCandidates[0]['name']} as {$name}?"
@@ -252,6 +268,7 @@ class BallotDefinitionService
                 $position['id'],
                 $position['method'],
                 $position['allowsAbstention'],
+                $position['scope'] ?? Position::SCOPE_GENERAL,
                 $position['candidateIds'],
             ])->all(),
         ];

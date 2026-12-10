@@ -5,8 +5,10 @@ namespace App\Support;
 use App\Models\AuditEvent;
 use App\Models\Candidate;
 use App\Models\Election;
+use App\Models\Position;
 use App\Models\User;
 use App\Services\BallotDefinitionService;
+use App\Services\BallotStyleService;
 use App\Services\BallotValidationService;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Support\Facades\Cache;
@@ -26,7 +28,10 @@ class ElectionResults
 {
     public const CALCULATION_VERSION = 2;
 
-    public function __construct(private BallotDefinitionService $definitions) {}
+    public function __construct(
+        private BallotDefinitionService $definitions,
+        private BallotStyleService $styles,
+    ) {}
 
     /**
      * Official results for a closed poll. The first successful calculation is
@@ -101,11 +106,26 @@ class ElectionResults
             $issues[] = "Accepted ballots ({$storedBallots}) exceed the eligible voter register ({$metrics['eligibleVoters']}).";
         }
 
+        $houseOfficerBallots = 0;
         foreach ($tallies ?? [] as $tally) {
-            if ($storedBallots !== $tally['valid'] + $tally['void']) {
-                $issues[] = 'Votes recorded for a position do not account for every accepted ballot.';
+            if ($tally['expected'] !== $tally['valid'] + $tally['void']) {
+                $issues[] = 'Votes recorded for a position do not account for every ballot entitled to it.';
 
                 break;
+            }
+            if ($tally['scope'] === Position::SCOPE_HOUSE_OFFICERS_ONLY) {
+                $houseOfficerBallots = max($houseOfficerBallots, $tally['expected']);
+            }
+        }
+
+        if ($tallies !== null && $houseOfficerBallots > 0) {
+            $eligibleHouseOfficers = $election->electorEntries()
+                ->where('eligible', true)
+                ->whereHas('user', fn ($query) => $query->where('role', 'voter')->where('member_type', 'house_officer'))
+                ->count();
+
+            if ($houseOfficerBallots > $eligibleHouseOfficers) {
+                $issues[] = "House Officer ballots ({$houseOfficerBallots}) exceed the eligible House Officers on the register ({$eligibleHouseOfficers}).";
             }
         }
 
@@ -129,13 +149,20 @@ class ElectionResults
     }
 
     /**
-     * Count encrypted ballots for each position in the definition. A malformed
-     * ballot, a response that does not match its position's voting method, or a
-     * missing response fails the whole count; it is never treated as void.
+     * Count encrypted ballots for each position in the definition. Each ballot
+     * is only counted for the positions its recorded style votes on, so a
+     * Member's ballot never adds a vote or a void to a House-Officers-only
+     * position. A malformed ballot, a response that does not match its
+     * position's voting method, or a ballot whose responses do not match its
+     * style fails the whole count; nothing is ever guessed or treated as void.
+     *
+     * Each returned tally carries `expected`: the number of ballots whose style
+     * includes that position, which the integrity check reconciles against the
+     * votes and voids recorded for the position.
      *
      * @param  array<string, mixed>  $definition
      * @param  iterable<int, string>  $ciphertexts
-     * @return array<string, array{method: string, votes: array<string, int>, yes: int, no: int, valid: int, void: int}>
+     * @return array<string, array{method: string, scope: string, votes: array<string, int>, yes: int, no: int, valid: int, void: int, expected: int}>
      *
      * @throws UnexpectedValueException
      */
@@ -145,13 +172,20 @@ class ElectionResults
         foreach ($definition['positions'] as $position) {
             $tallies[$position['id']] = [
                 'method' => $position['method'],
+                'scope' => $position['scope'] ?? Position::SCOPE_GENERAL,
                 'votes' => array_fill_keys($position['candidateIds'], 0),
                 'yes' => 0,
                 'no' => 0,
                 'valid' => 0,
                 'void' => 0,
+                'expected' => 0,
             ];
         }
+
+        $hasRestrictedPositions = collect($definition['positions'])
+            ->contains(fn (array $position): bool => ($position['scope'] ?? Position::SCOPE_GENERAL) !== Position::SCOPE_GENERAL);
+        $total = 0;
+        $styleCounts = array_fill_keys(BallotStyleService::styles(), 0);
 
         foreach ($ciphertexts as $ciphertext) {
             try {
@@ -164,11 +198,38 @@ class ElectionResults
                 throw new UnexpectedValueException('A stored ballot has an unknown structure.');
             }
 
+            $total++;
+
             if (($ballot['format'] ?? null) === BallotValidationService::PAYLOAD_FORMAT) {
-                $this->countResponses($definition, $ballot, $tallies);
+                $style = $ballot['style'] ?? null;
+                if (! is_string($style) || ! in_array($style, BallotStyleService::styles(), true)) {
+                    throw new UnexpectedValueException('A stored ballot has an unknown ballot style.');
+                }
+                $styleCounts[$style]++;
+                $this->countResponses($definition, $ballot, $tallies, $this->styles->positionsForStyle($definition, $style));
+
+                continue;
+            }
+
+            // Ballots without a style predate membership scopes. They answered
+            // every position, so they cannot be reconciled against a restricted
+            // ballot; that is never guessed.
+            if ($hasRestrictedPositions) {
+                throw new UnexpectedValueException('A stored ballot predates House-Officers-only positions and cannot be reconciled.');
+            }
+
+            $styleCounts[BallotStyleService::STYLE_GENERAL]++;
+            if (($ballot['format'] ?? null) === 2) {
+                $this->countResponses($definition, $ballot, $tallies, $definition['positions']);
             } else {
                 $this->countLegacyBallot($definition, $ballot, $tallies);
             }
+        }
+
+        foreach ($tallies as &$tally) {
+            $tally['expected'] = $tally['scope'] === Position::SCOPE_HOUSE_OFFICERS_ONLY
+                ? $styleCounts[BallotStyleService::STYLE_HOUSE_OFFICER]
+                : $total;
         }
 
         return $tallies;
@@ -196,6 +257,7 @@ class ElectionResults
                 'id' => $position['id'],
                 'name' => $this->definitions->displayName($position['name']),
                 'method' => $position['method'],
+                'scope' => $position['scope'] ?? Position::SCOPE_GENERAL,
                 'validVotes' => $tally['valid'],
                 'voidVotes' => $tally['void'],
             ];
@@ -336,20 +398,21 @@ class ElectionResults
     /**
      * @param  array<string, mixed>  $definition
      * @param  array<string, mixed>  $ballot
-     * @param  array<string, array{method: string, votes: array<string, int>, yes: int, no: int, valid: int, void: int}>  $tallies
+     * @param  array<string, array{method: string, scope: string, votes: array<string, int>, yes: int, no: int, valid: int, void: int, expected: int}>  $tallies
+     * @param  list<array<string, mixed>>  $expectedPositions  the positions this ballot's style voted on
      */
-    private function countResponses(array $definition, array $ballot, array &$tallies): void
+    private function countResponses(array $definition, array $ballot, array &$tallies, array $expectedPositions): void
     {
         $responses = $ballot['responses'] ?? null;
         if (($ballot['definition'] ?? null) !== $definition['fingerprint'] || ! is_array($responses)) {
             throw new UnexpectedValueException('A stored ballot does not match the frozen ballot definition.');
         }
 
-        if (count($responses) !== count($definition['positions'])) {
+        if (count($responses) !== count($expectedPositions)) {
             throw new UnexpectedValueException('A stored ballot has missing or extra responses.');
         }
 
-        foreach ($definition['positions'] as $position) {
+        foreach ($expectedPositions as $position) {
             $response = $responses[$position['id']] ?? null;
             $type = is_array($response) ? ($response['type'] ?? null) : null;
 

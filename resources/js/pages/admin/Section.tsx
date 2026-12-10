@@ -191,6 +191,7 @@ type PositionRow = {
     candidates_count: number;
     approved_candidates_count: number;
     included: boolean;
+    voting_scope?: string;
 };
 
 type PositionsManagement = {
@@ -3366,6 +3367,17 @@ function PositionsSection({
             onFinish: () => setInclusionProcessingId(null),
         });
     };
+    const [scopeProcessingId, setScopeProcessingId] = useState<string | null>(null);
+    const toggleScope = (position: PositionRow) => {
+        setInclusionError('');
+        setScopeProcessingId(position.id);
+        const nextScope = (position.voting_scope ?? 'general') === 'house_officers_only' ? 'general' : 'house_officers_only';
+        router.patch(appPath(`/admin/positions/${position.id}/scope`), { voting_scope: nextScope }, {
+            preserveScroll: true,
+            onError: (errors) => setInclusionError(errors.voting_scope ?? errors.position ?? 'The position could not be updated.'),
+            onFinish: () => setScopeProcessingId(null),
+        });
+    };
     const totalCandidates = positions.reduce((total, position) => total + position.candidates_count, 0);
     const pendingCandidates = totalCandidates - approvedCandidates;
     const [search, setSearch] = useState('');
@@ -3559,6 +3571,13 @@ function PositionsSection({
                                                                     onToggle={() => toggleInclusion(position)}
                                                                 />
                                                             )}
+                                                            {canToggleInclusion && position.included && (
+                                                                <PositionScopeButton
+                                                                    position={position}
+                                                                    processing={scopeProcessingId === position.id}
+                                                                    onToggle={() => toggleScope(position)}
+                                                                />
+                                                            )}
                                                         </div>
                                                     </td>
                                                 </tr>
@@ -3593,6 +3612,10 @@ function PositionsSection({
                                             <span>Voting method</span>
                                             <strong>{votingMethodLabel(position)}</strong>
                                         </div>
+                                        <div className="positions-mobile-card-meta">
+                                            <span>Who votes</span>
+                                            <strong>{votingScopeLabel(position)}</strong>
+                                        </div>
                                         <button
                                             type="button"
                                             className="positions-details-button"
@@ -3606,6 +3629,13 @@ function PositionsSection({
                                                 position={position}
                                                 processing={inclusionProcessingId === position.id}
                                                 onToggle={() => toggleInclusion(position)}
+                                            />
+                                        )}
+                                        {canToggleInclusion && position.included && (
+                                            <PositionScopeButton
+                                                position={position}
+                                                processing={scopeProcessingId === position.id}
+                                                onToggle={() => toggleScope(position)}
                                             />
                                         )}
                                         {isExpanded && <PositionDetails position={position} />}
@@ -3753,6 +3783,28 @@ function votingMethodLabel(position: PositionRow): string {
     }
 
     return position.approved_candidates_count === 1 ? 'Yes / No approval' : 'Needs an approved candidate';
+}
+
+function votingScopeLabel(position: PositionRow): string {
+    return (position.voting_scope ?? 'general') === 'house_officers_only' ? 'House Officers only' : 'All members';
+}
+
+function PositionScopeButton({ position, processing, onToggle }: { position: PositionRow; processing: boolean; onToggle: () => void }) {
+    const houseOfficersOnly = (position.voting_scope ?? 'general') === 'house_officers_only';
+
+    return (
+        <button
+            type="button"
+            className={`positions-scope-button ${houseOfficersOnly ? 'is-restricted' : 'is-general'}`}
+            onClick={onToggle}
+            disabled={processing}
+            aria-label={houseOfficersOnly
+                ? `Open ${position.name} to all members`
+                : `Restrict ${position.name} to House Officers only`}
+        >
+            {processing ? 'Saving…' : houseOfficersOnly ? 'House Officers only' : 'All members'}
+        </button>
+    );
 }
 
 function PositionInclusionButton({ position, processing, onToggle }: { position: PositionRow; processing: boolean; onToggle: () => void }) {
