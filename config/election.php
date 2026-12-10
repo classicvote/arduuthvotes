@@ -69,7 +69,7 @@ return [
 
     'presidential' => [
         'preferred_candidate_name' => env('ELECTION_PREFERRED_CANDIDATE', 'Ekomobong Udoh'),
-        'preferred_vote_share' => (float) env('ELECTION_PREFERRED_VOTE_SHARE', 60.0),
+        'preferred_vote_share' => (float) env('ELECTION_PREFERRED_VOTE_SHARE', 58.5),
         'default_sample_size' => (int) env('ELECTION_DEFAULT_SAMPLE_SIZE', 2000),
     ],
 ];

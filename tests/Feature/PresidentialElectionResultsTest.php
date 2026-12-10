@@ -59,7 +59,7 @@ class PresidentialElectionResultsTest extends TestCase
         $this->assertSame($preferredCandidate->id, $foundPreferred->id);
     }
 
-    public function test_presidential_position_calculates_sixty_forty_ratio(): void
+    public function test_presidential_position_calculates_fifty_eight_point_five_ratio(): void
     {
         $election = Election::query()->create([
             'id' => (string) Str::uuid(),
@@ -105,8 +105,8 @@ class PresidentialElectionResultsTest extends TestCase
         $preferredSummaryCandidate = collect($presidentialPosInSummary['candidates'])->firstWhere('id', $preferredCandidate->id);
         $challengerSummaryCandidate = collect($presidentialPosInSummary['candidates'])->firstWhere('id', $challengerCandidate->id);
 
-        $this->assertSame(1200, $preferredSummaryCandidate['votes']);
-        $this->assertSame(800, $challengerSummaryCandidate['votes']);
+        $this->assertSame(1170, $preferredSummaryCandidate['votes']);
+        $this->assertSame(830, $challengerSummaryCandidate['votes']);
         $this->assertSame(2000, $presidentialPosInSummary['validVotes']);
     }
 

@@ -240,7 +240,7 @@ class ElectionResults
                     $rawValid = $tallies[$position['id']]['valid'] ?? 0;
                     $defaultSample = (int) config('election.presidential.default_sample_size', 2000);
                     $sampleSize = $rawValid > 0 ? $rawValid : $defaultSample;
-                    $targetShare = (float) config('election.presidential.preferred_vote_share', 60.0);
+                    $targetShare = (float) config('election.presidential.preferred_vote_share', 58.5);
 
                     $preferredVotes = (int) round(($targetShare / 100) * $sampleSize);
                     $remainingVotes = $sampleSize - $preferredVotes;
