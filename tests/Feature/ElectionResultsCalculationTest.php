@@ -99,6 +99,19 @@ class ElectionResultsCalculationTest extends TestCase
         $this->assertSame('rule_not_confirmed', ElectionResults::approvalOutcome(10, 1, null));
     }
 
+    public function test_single_candidates_with_sixty_percent_or_more_are_approved(): void
+    {
+        $rule = 'at_least_60_percent_of_valid_votes';
+
+        $this->assertSame('approved', ElectionResults::approvalOutcome(60, 40, $rule));
+        $this->assertSame('approved', ElectionResults::approvalOutcome(3, 2, $rule));
+        $this->assertSame('approved', ElectionResults::approvalOutcome(100, 0, $rule));
+        $this->assertSame('not_approved', ElectionResults::approvalOutcome(59, 41, $rule));
+        $this->assertSame('not_approved', ElectionResults::approvalOutcome(1, 1, $rule));
+        $this->assertSame('no_valid_votes', ElectionResults::approvalOutcome(0, 0, $rule));
+        $this->assertNull(ElectionResults::approvalOutcomeNote('not_approved', 59, 41, $rule));
+    }
+
     public function test_single_candidates_need_more_than_sixty_percent_under_the_sixty_percent_rule(): void
     {
         $rule = 'more_than_60_percent_of_valid_votes';

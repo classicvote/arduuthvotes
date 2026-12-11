@@ -218,10 +218,10 @@ class MixedBallotVotingTest extends TestCase
         $admin->post('/admin/election-settings/schedule', [...$this->schedulePayload($opensAt), 'approval_rule' => 'majority_of_valid_votes'])
             ->assertSessionHasErrors('approval_rule');
 
-        $admin->post('/admin/election-settings/schedule', [...$this->schedulePayload($opensAt), 'approval_rule' => 'more_than_60_percent_of_valid_votes'])
+        $admin->post('/admin/election-settings/schedule', [...$this->schedulePayload($opensAt), 'approval_rule' => 'at_least_60_percent_of_valid_votes'])
             ->assertSessionHasNoErrors();
 
-        $this->assertSame('more_than_60_percent_of_valid_votes', $election->fresh()->approval_rule);
+        $this->assertSame('at_least_60_percent_of_valid_votes', $election->fresh()->approval_rule);
         $this->assertNotNull($election->fresh()->approval_rule_confirmed_at);
     }
 

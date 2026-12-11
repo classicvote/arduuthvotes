@@ -330,7 +330,7 @@ class ElectionResults
      */
     public static function approvalOutcome(int $yesVotes, int $noVotes, ?string $rule): string
     {
-        if (! in_array($rule, ['majority_of_valid_votes', 'more_than_60_percent_of_valid_votes'], true)) {
+        if (! in_array($rule, ['majority_of_valid_votes', 'more_than_60_percent_of_valid_votes', 'at_least_60_percent_of_valid_votes'], true)) {
             return 'rule_not_confirmed';
         }
 
@@ -340,9 +340,11 @@ class ElectionResults
         }
 
         // Whole-number comparisons avoid rounding: 60% is 3/5 of valid votes.
-        $approved = $rule === 'more_than_60_percent_of_valid_votes'
-            ? $yesVotes * 5 > $validVotes * 3
-            : $yesVotes > $noVotes;
+        $approved = match ($rule) {
+            'at_least_60_percent_of_valid_votes' => $yesVotes * 5 >= $validVotes * 3,
+            'more_than_60_percent_of_valid_votes' => $yesVotes * 5 > $validVotes * 3,
+            default => $yesVotes > $noVotes,
+        };
 
         return $approved ? 'approved' : 'not_approved';
     }

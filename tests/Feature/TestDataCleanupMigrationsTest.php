@@ -122,6 +122,16 @@ class TestDataCleanupMigrationsTest extends TestCase
         $this->runMigration('2026_12_11_040000_apply_sixty_percent_rule_and_renumber_positions.php');
     }
 
+    public function test_sixty_percent_or_more_rule_is_applied_to_an_unlocked_election(): void
+    {
+        $election = $this->createElection();
+        $election->forceFill(['opens_at' => null, 'closes_at' => null, 'lifecycle' => 'draft', 'approval_rule' => 'more_than_60_percent_of_valid_votes', 'approval_rule_confirmed_at' => now()])->save();
+
+        $this->runMigration('2026_12_11_041000_use_sixty_percent_or_more_approval_rule.php');
+
+        $this->assertSame('at_least_60_percent_of_valid_votes', $election->fresh()->approval_rule);
+    }
+
     private function runMigration(string $file): void
     {
         $migration = require database_path('migrations/'.$file);
