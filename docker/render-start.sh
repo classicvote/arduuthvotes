@@ -36,7 +36,6 @@ chmod -R 777 storage bootstrap/cache
 
 if [ "${1:-}" = migrate ]; then
     php artisan migrate --force
-    php artisan election:restore-roster
     exit 0
 fi
 
