@@ -2201,3 +2201,9 @@ a { color: inherit; }
 .members-identity .members-identity-copy > .members-type-badge { align-self:flex-start; margin-top:2px; border-radius:99px; padding:2px 8px; font-size:11px; font-weight:800; line-height:1.4; background:#e8eef9; color:#1f3a68; }
 .members-identity .members-identity-copy > .members-type-badge.house_officer { background:#fdf0d5; color:#6b4300; }
 .members-identity .members-identity-copy > .members-email-pending { color:#8a3b12; font-weight:700; }
+
+.election-settings-clear-option { display:flex; align-items:flex-start; gap:10px; margin:12px 0 4px; border:1px solid #e3c9a3; border-radius:10px; background:#fff8ec; padding:12px; cursor:pointer; }
+.election-settings-clear-option input { width:18px; height:18px; margin-top:2px; flex:none; accent-color:#9a3412; }
+.election-settings-clear-option span { display:grid; gap:4px; }
+.election-settings-clear-option strong { color:#5b2b0a; font-size:14px; }
+.election-settings-clear-option small { color:#5f4a38; font-size:13px; line-height:1.45; }

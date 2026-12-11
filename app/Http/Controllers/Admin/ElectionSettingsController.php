@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Admin;
+use App\Models\AuditEvent;
 use App\Models\Election;
 use App\Models\User;
 use App\Services\BallotDefinitionService;
@@ -11,6 +12,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -118,15 +120,33 @@ class ElectionSettingsController extends Controller
         return back()->with('election_settings_saved', 'Poll schedule saved.');
     }
 
-    public function resetSchedule(): RedirectResponse
+    /**
+     * Return the poll to draft. The cached result snapshot is always dropped, since
+     * results are no longer final. With clear_ballots the super admin starts a fresh
+     * test: every ballot, voting record and result is removed (after a backup), and
+     * the ballot definition is unfrozen.
+     */
+    public function resetSchedule(Request $request): RedirectResponse
     {
         $this->authorizeElectionSettings();
+        $clearBallots = $request->boolean('clear_ballots');
 
-        DB::transaction(function (): void {
-            $election = Election::query()
-                ->where('year', 2026)
-                ->lockForUpdate()
-                ->firstOrFail();
+        $election = Election::query()->where('year', 2026)->firstOrFail();
+        $cleared = [
+            'participations' => $election->participations()->count(),
+            'ballot_envelopes' => $election->ballotEnvelopes()->count(),
+        ];
+
+        if ($clearBallots) {
+            Artisan::call('election:clear-ballots', [
+                '--election' => $election->getKey(),
+                '--reset-schedule' => true,
+                '--apply' => true,
+            ]);
+        }
+
+        DB::transaction(function () use ($election, $clearBallots, $cleared): void {
+            $election = Election::query()->whereKey($election->getKey())->lockForUpdate()->firstOrFail();
 
             $election->forceFill([
                 'opens_at' => null,
@@ -134,9 +154,21 @@ class ElectionSettingsController extends Controller
                 'lifecycle' => 'draft',
                 'suspended' => false,
             ])->save();
+
+            DB::table('result_snapshots')->where('election_id', $election->getKey())->delete();
+
+            AuditEvent::query()->create([
+                'id' => (string) Str::uuid(),
+                'admin_id' => Auth::guard('admin')->id(),
+                'action' => $clearBallots ? 'election.reset_and_cleared' : 'election.schedule_reset',
+                'context' => $clearBallots ? ['cleared' => $cleared] : null,
+                'created_at' => now(),
+            ]);
         });
 
-        return back()->with('election_settings_saved', 'Saved poll schedule cleared. Update the dates and times before scheduling again.');
+        return back()->with('election_settings_saved', $clearBallots
+            ? 'Poll reset to draft and all ballots, voting records and results cleared. Update the dates and times before scheduling again.'
+            : 'Saved poll schedule cleared. Update the dates and times before scheduling again.');
     }
 
     /**

@@ -2228,6 +2228,7 @@ function ElectionSettingsSection({ section, settings }: { section: string; setti
     const [notice, setNotice] = useState('');
     const [settingsError, setSettingsError] = useState('');
     const [resetModalOpen, setResetModalOpen] = useState(false);
+    const [clearBallotsOnReset, setClearBallotsOnReset] = useState(false);
     const openingDateInput = useRef<HTMLInputElement>(null);
     const scheduleForm = useRef<HTMLFormElement>(null);
     const [manualDates, setManualDates] = useState(false);
@@ -2307,15 +2308,21 @@ function ElectionSettingsSection({ section, settings }: { section: string; setti
     const confirmResetSchedule = () => {
         setNotice('');
         setSettingsError('');
+        const clearBallots = clearBallotsOnReset;
+        form.transform((data) => ({ ...data, clear_ballots: clearBallots }));
         form.post(appPath('/admin/election-settings/reset'), {
             preserveScroll: true,
             onSuccess: () => {
                 form.setData((current) => ({ ...current, open_date: '', open_time: '', close_date: '', close_time: '' }));
                 form.clearErrors();
                 setResetModalOpen(false);
-                setNotice('Saved poll schedule cleared. Update the dates and times before scheduling again.');
+                setClearBallotsOnReset(false);
+                setNotice(clearBallots
+                    ? 'Poll reset to draft and all ballots, voting records and results cleared. Update the dates and times before scheduling again.'
+                    : 'Saved poll schedule cleared. Update the dates and times before scheduling again.');
                 openingDateInput.current?.focus();
             },
+            onFinish: () => form.transform((data) => data),
             onError: (errors) => {
                 if (errors.settings) {
                     setSettingsError(errors.settings);
@@ -2638,11 +2645,31 @@ function ElectionSettingsSection({ section, settings }: { section: string; setti
                                 The current schedule will be cleared and the poll returned to draft. The schedule fields will be ready for editing after confirmation.
                             </span>
                         </div>
-                        {settings.submittedBallots > 0 && (
+                        {settings.submittedBallots > 0 && !clearBallotsOnReset && (
                             <div className="admin-add-notice is-warning" role="alert">
                                 <LockKeyhole aria-hidden="true" />
                                 <span>
-                                    {settings.submittedBallots.toLocaleString()} submitted {settings.submittedBallots === 1 ? 'ballot remains' : 'ballots remain'} in this election. Reset does not delete ballots or clear voter participation.
+                                    {settings.submittedBallots.toLocaleString()} submitted {settings.submittedBallots === 1 ? 'ballot remains' : 'ballots remain'} in this election. Reset alone does not delete ballots or clear voter participation.
+                                </span>
+                            </div>
+                        )}
+                        <label className="election-settings-clear-option">
+                            <input
+                                type="checkbox"
+                                checked={clearBallotsOnReset}
+                                onChange={(event) => setClearBallotsOnReset(event.currentTarget.checked)}
+                                disabled={form.processing}
+                            />
+                            <span>
+                                <strong>Also clear all ballots, voting records and results</strong>
+                                <small>Use this to start a fresh test. Every submitted ballot and every member's voting record is permanently deleted (a backup is kept on the server). Members, positions and candidates are not changed, and any member can then be deleted.</small>
+                            </span>
+                        </label>
+                        {clearBallotsOnReset && settings.submittedBallots > 0 && (
+                            <div className="admin-add-notice is-warning" role="alert">
+                                <LockKeyhole aria-hidden="true" />
+                                <span>
+                                    {settings.submittedBallots.toLocaleString()} submitted {settings.submittedBallots === 1 ? 'ballot' : 'ballots'} will be deleted. This cannot be undone from the admin panel.
                                 </span>
                             </div>
                         )}
@@ -2651,7 +2678,10 @@ function ElectionSettingsSection({ section, settings }: { section: string; setti
                             <button
                                 className="candidate-modal-cancel"
                                 type="button"
-                                onClick={() => setResetModalOpen(false)}
+                                onClick={() => {
+                                    setResetModalOpen(false);
+                                    setClearBallotsOnReset(false);
+                                }}
                                 disabled={form.processing}
                             >
                                 Cancel
@@ -2663,7 +2693,7 @@ function ElectionSettingsSection({ section, settings }: { section: string; setti
                                 disabled={form.processing}
                             >
                                 <CalendarDays aria-hidden="true" />
-                                {form.processing ? 'Resetting…' : 'Yes, reschedule'}
+                                {form.processing ? 'Resetting…' : clearBallotsOnReset ? 'Reset and clear all votes' : 'Yes, reschedule'}
                             </button>
                         </div>
                     </section>

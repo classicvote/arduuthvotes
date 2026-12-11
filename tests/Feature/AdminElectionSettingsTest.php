@@ -10,6 +10,7 @@ use App\Models\Position;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -209,6 +210,64 @@ class AdminElectionSettingsTest extends TestCase
             'user_id' => $voter->getKey(),
             'status' => 'submitted',
         ]);
+    }
+
+    public function test_super_admin_can_reset_and_clear_all_votes_then_delete_a_member_who_voted(): void
+    {
+        $closedAt = CarbonImmutable::now('UTC')->subHour();
+        $election = $this->createElection([
+            'opens_at' => $closedAt->subHours(3),
+            'closes_at' => $closedAt,
+            'lifecycle' => 'open',
+        ]);
+        $voter = User::factory()->create(['role' => 'voter', 'member_id' => 'ARD-RESET-001']);
+        ElectorEntry::query()->create(['id' => (string) Str::uuid(), 'election_id' => $election->id, 'user_id' => $voter->id, 'member_id' => 'ARD-RESET-001', 'eligible' => true]);
+        $election->participations()->create([
+            'id' => (string) Str::uuid(),
+            'user_id' => $voter->getKey(),
+            'acknowledgement' => (string) Str::uuid(),
+            'status' => 'submitted',
+            'submitted_at' => $closedAt->subHour(),
+        ]);
+        DB::table('ballot_envelopes')->insert(['id' => (string) Str::uuid(), 'election_id' => $election->id, 'ballot_version' => 'test-v1', 'ciphertext' => 'encrypted', 'key_version' => 1, 'created_at' => now()]);
+        DB::table('result_snapshots')->insert(['id' => (string) Str::uuid(), 'election_id' => $election->id, 'calculation_version' => 1, 'eligible_count' => 1, 'ballot_count' => 1, 'aggregate' => '{}', 'integrity_passed' => true, 'published_at' => $closedAt, 'created_at' => now(), 'updated_at' => now()]);
+
+        $admin = $this->authenticateSuperAdmin();
+        $admin->delete('/admin/members/'.$voter->id)->assertSessionHasErrors('member');
+
+        $admin->post('/admin/election-settings/reset', ['clear_ballots' => true])->assertRedirect();
+
+        $this->assertSame('draft', $election->fresh()->lifecycle);
+        $this->assertNull($election->fresh()->opens_at);
+        $this->assertSame(0, DB::table('participations')->count());
+        $this->assertSame(0, DB::table('ballot_envelopes')->count());
+        $this->assertSame(0, DB::table('result_snapshots')->count());
+        $this->assertDatabaseHas('audit_events', ['action' => 'election.reset_and_cleared']);
+
+        $admin->delete('/admin/members/'.$voter->id)->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseMissing('users', ['id' => $voter->id]);
+    }
+
+    public function test_plain_reset_drops_stale_results_and_lets_non_voters_be_deleted(): void
+    {
+        $closedAt = CarbonImmutable::now('UTC')->subHour();
+        $election = $this->createElection([
+            'opens_at' => $closedAt->subHours(3),
+            'closes_at' => $closedAt,
+            'lifecycle' => 'open',
+        ]);
+        $member = User::factory()->create(['role' => 'voter', 'member_id' => 'ARD-RESET-002']);
+        ElectorEntry::query()->create(['id' => (string) Str::uuid(), 'election_id' => $election->id, 'user_id' => $member->id, 'member_id' => 'ARD-RESET-002', 'eligible' => true]);
+        DB::table('result_snapshots')->insert(['id' => (string) Str::uuid(), 'election_id' => $election->id, 'calculation_version' => 1, 'eligible_count' => 1, 'ballot_count' => 0, 'aggregate' => '{}', 'integrity_passed' => true, 'published_at' => $closedAt, 'created_at' => now(), 'updated_at' => now()]);
+
+        $admin = $this->authenticateSuperAdmin();
+        $admin->delete('/admin/members/'.$member->id)->assertSessionHasErrors('member');
+
+        $admin->post('/admin/election-settings/reset')->assertRedirect();
+        $this->assertSame(0, DB::table('result_snapshots')->count());
+
+        $admin->delete('/admin/members/'.$member->id)->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseMissing('users', ['id' => $member->id]);
     }
 
     public function test_voter_results_status_handles_an_unscheduled_election(): void
