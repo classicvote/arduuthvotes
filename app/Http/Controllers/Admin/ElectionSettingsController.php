@@ -84,7 +84,8 @@ class ElectionSettingsController extends Controller
                 'passwordChangeRequired' => ! (config('election.allow_unchanged_password_ballots') && ! app()->isProduction()),
                 'approvalRule' => $election?->approval_rule_confirmed_at !== null ? $election?->approval_rule : null,
                 'approvalRuleOptions' => collect(config('election.approval_rules'))
-                    ->map(fn (array $rule, string $key): array => ['value' => $key, ...$rule])
+                    ->filter(fn (array $rule): bool => $rule['selectable'] ?? true)
+                    ->map(fn (array $rule, string $key): array => ['value' => $key, 'label' => $rule['label'], 'description' => $rule['description']])
                     ->values(),
                 'approvalPositions' => $approvalPositions,
                 'approvalRuleLocked' => $election?->ballotConfigurationIsLocked() ?? false,
@@ -195,7 +196,7 @@ class ElectionSettingsController extends Controller
             'close_date' => ['required', 'date_format:Y-m-d'],
             'close_time' => ['required', 'date_format:H:i'],
             'show_countdown' => ['required', 'boolean'],
-            'approval_rule' => ['nullable', 'string', Rule::in(array_keys(config('election.approval_rules')))],
+            'approval_rule' => ['nullable', 'string', Rule::in(array_keys(array_filter(config('election.approval_rules'), fn (array $rule): bool => $rule['selectable'] ?? true)))],
         ]);
 
         $opensAt = CarbonImmutable::parse($validated['open_date'].' '.$validated['open_time'], $validated['timezone']);

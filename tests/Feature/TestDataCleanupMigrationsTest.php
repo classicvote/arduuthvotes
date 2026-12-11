@@ -97,6 +97,31 @@ class TestDataCleanupMigrationsTest extends TestCase
         $this->assertTrue(User::query()->whereKey($voter->id)->exists());
     }
 
+    public function test_sixty_percent_rule_is_applied_and_positions_are_renumbered_without_gaps(): void
+    {
+        $election = $this->createElection();
+        $election->forceFill(['opens_at' => null, 'closes_at' => null, 'lifecycle' => 'draft', 'approval_rule' => 'majority_of_valid_votes', 'approval_rule_confirmed_at' => now()])->save();
+        foreach ([1 => 'PRESIDENT', 2 => 'VICE PRESIDENT', 11 => 'HOUSE OFFICERS REPRESENTATIVE'] as $order => $name) {
+            DB::table('positions')->insert(['id' => (string) Str::uuid(), 'election_id' => $election->id, 'name' => $name, 'display_order' => $order, 'created_at' => now(), 'updated_at' => now()]);
+        }
+
+        $this->runMigration('2026_12_11_040000_apply_sixty_percent_rule_and_renumber_positions.php');
+
+        $this->assertSame('more_than_60_percent_of_valid_votes', $election->fresh()->approval_rule);
+        $this->assertSame(
+            ['PRESIDENT' => 1, 'VICE PRESIDENT' => 2, 'HOUSE OFFICERS REPRESENTATIVE' => 3],
+            DB::table('positions')->orderBy('display_order')->pluck('display_order', 'name')->map(fn ($order): int => (int) $order)->all(),
+        );
+    }
+
+    public function test_sixty_percent_migration_refuses_once_voting_has_started(): void
+    {
+        $election = $this->createElection();
+
+        $this->expectException(\RuntimeException::class);
+        $this->runMigration('2026_12_11_040000_apply_sixty_percent_rule_and_renumber_positions.php');
+    }
+
     private function runMigration(string $file): void
     {
         $migration = require database_path('migrations/'.$file);

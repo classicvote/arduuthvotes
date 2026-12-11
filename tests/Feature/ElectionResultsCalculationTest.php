@@ -99,6 +99,20 @@ class ElectionResultsCalculationTest extends TestCase
         $this->assertSame('rule_not_confirmed', ElectionResults::approvalOutcome(10, 1, null));
     }
 
+    public function test_single_candidates_need_more_than_sixty_percent_under_the_sixty_percent_rule(): void
+    {
+        $rule = 'more_than_60_percent_of_valid_votes';
+
+        $this->assertSame('approved', ElectionResults::approvalOutcome(61, 39, $rule));
+        $this->assertSame('not_approved', ElectionResults::approvalOutcome(60, 40, $rule));
+        $this->assertSame('not_approved', ElectionResults::approvalOutcome(55, 45, $rule));
+        $this->assertSame('approved', ElectionResults::approvalOutcome(4, 2, $rule));
+        $this->assertSame('not_approved', ElectionResults::approvalOutcome(3, 2, $rule));
+        $this->assertSame('no_valid_votes', ElectionResults::approvalOutcome(0, 0, $rule));
+        $this->assertSame('Exactly 60% Yes: more than 60% is required.', ElectionResults::approvalOutcomeNote('not_approved', 3, 2, $rule));
+        $this->assertNull(ElectionResults::approvalOutcomeNote('not_approved', 55, 45, $rule));
+    }
+
     public function test_exact_tie_on_a_single_candidate_is_not_approved_and_explained(): void
     {
         [$election, [$position]] = $this->createElection(['Treasurer' => 1], eligibleVoters: 4);

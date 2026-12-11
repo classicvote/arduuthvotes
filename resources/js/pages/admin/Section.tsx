@@ -2550,7 +2550,7 @@ function ElectionSettingsSection({ section, settings }: { section: string; setti
                                     />
                                     <span>
                                         <strong>Confirm rule: {option.label}</strong>
-                                        <small>{option.description} Ties and results at exactly 50% are not approved.</small>
+                                        <small>{option.description}</small>
                                     </span>
                                 </label>
                             ))

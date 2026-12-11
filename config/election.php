@@ -16,9 +16,16 @@ return [
     */
 
     'approval_rules' => [
+        'more_than_60_percent_of_valid_votes' => [
+            'label' => 'More than 60% of valid votes',
+            'description' => 'Single candidates need more than 60% of valid votes (Yes as a share of Yes and No) to be approved. Exactly 60% or less is not approved.',
+            'selectable' => true,
+        ],
+        // Kept so that elections confirmed under the earlier rule can still be read.
         'majority_of_valid_votes' => [
             'label' => 'More than 50% of valid votes',
-            'description' => 'Single candidates need more than 50% of valid votes to be approved.',
+            'description' => 'Single candidates need more than 50% of valid votes to be approved. Ties and results at exactly 50% are not approved.',
+            'selectable' => false,
         ],
     ],
 

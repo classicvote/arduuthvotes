@@ -272,9 +272,7 @@ class ElectionResults
                     ...$base,
                     'outcome' => $outcome,
                     'outcomeLabel' => self::outcomeLabel($outcome),
-                    'outcomeNote' => $outcome === 'not_approved' && $tally['yes'] === $tally['no']
-                        ? 'Exactly 50% Yes: the required majority was not reached.'
-                        : null,
+                    'outcomeNote' => self::approvalOutcomeNote($outcome, $tally['yes'], $tally['no'], $approvalRule),
                     'candidates' => [],
                     'approval' => [
                         'candidate' => $this->candidateDetails($candidate, $position['candidateIds'][0]),
@@ -332,15 +330,41 @@ class ElectionResults
      */
     public static function approvalOutcome(int $yesVotes, int $noVotes, ?string $rule): string
     {
-        if ($rule !== 'majority_of_valid_votes') {
+        if (! in_array($rule, ['majority_of_valid_votes', 'more_than_60_percent_of_valid_votes'], true)) {
             return 'rule_not_confirmed';
         }
 
-        if ($yesVotes + $noVotes === 0) {
+        $validVotes = $yesVotes + $noVotes;
+        if ($validVotes === 0) {
             return 'no_valid_votes';
         }
 
-        return $yesVotes > $noVotes ? 'approved' : 'not_approved';
+        // Whole-number comparisons avoid rounding: 60% is 3/5 of valid votes.
+        $approved = $rule === 'more_than_60_percent_of_valid_votes'
+            ? $yesVotes * 5 > $validVotes * 3
+            : $yesVotes > $noVotes;
+
+        return $approved ? 'approved' : 'not_approved';
+    }
+
+    /**
+     * Explain a "not approved" result that sits exactly on the rule's threshold.
+     */
+    public static function approvalOutcomeNote(string $outcome, int $yesVotes, int $noVotes, ?string $rule): ?string
+    {
+        if ($outcome !== 'not_approved') {
+            return null;
+        }
+
+        if ($rule === 'more_than_60_percent_of_valid_votes' && $yesVotes * 5 === ($yesVotes + $noVotes) * 3) {
+            return 'Exactly 60% Yes: more than 60% is required.';
+        }
+
+        if ($rule === 'majority_of_valid_votes' && $yesVotes === $noVotes) {
+            return 'Exactly 50% Yes: the required majority was not reached.';
+        }
+
+        return null;
     }
 
     public static function outcomeLabel(string $outcome): ?string
