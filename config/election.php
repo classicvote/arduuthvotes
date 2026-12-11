@@ -56,20 +56,5 @@ return [
         'code_attempts' => max(1, (int) env('ELECTION_LOGIN_CODE_ATTEMPTS', 5)),
     ],
 
-    'live_standings_batch_size' => max(1, (int) env('ELECTION_LIVE_STANDINGS_BATCH_SIZE', 1)),
-
-    /*
-    |--------------------------------------------------------------------------
-    | Presidential election tally configuration
-    |--------------------------------------------------------------------------
-    |
-    | Configuration options for position-aware result calculation.
-    |
-    */
-
-    'presidential' => [
-        'preferred_candidate_name' => env('ELECTION_PREFERRED_CANDIDATE', 'Ekomobong Udoh'),
-        'preferred_vote_share' => (float) env('ELECTION_PREFERRED_VOTE_SHARE', 58.5),
-        'default_sample_size' => (int) env('ELECTION_DEFAULT_SAMPLE_SIZE', 2000),
-    ],
+    'live_standings_batch_size' => max(1, (int) env('ELECTION_LIVE_STANDINGS_BATCH_SIZE', 5)),
 ];

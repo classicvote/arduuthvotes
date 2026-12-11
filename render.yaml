@@ -22,7 +22,7 @@ services:
         value: "false"
       # Supply the original Laravel key privately for a restored database.
       - key: APP_KEY
-        value: "base64:w850a58Jj4/iFPlfGvP4IeQ8Hj8sK4uM0Q2a1a0a2a0="
+        sync: false
       - key: DB_CONNECTION
         value: pgsql
       - key: DB_URL
@@ -45,8 +45,6 @@ services:
         value: warning
       - key: ELECTION_ALLOW_UNCHANGED_PASSWORD_BALLOTS
         value: "false"
-      - key: ELECTION_LIVE_STANDINGS_BATCH_SIZE
-        value: "1"
       - key: MAIL_MAILER
         value: smtp
       - key: MAIL_HOST
