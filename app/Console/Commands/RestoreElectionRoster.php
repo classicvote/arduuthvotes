@@ -75,8 +75,15 @@ class RestoreElectionRoster extends Command
             foreach ($posData['candidates'] as $candOrder => $candName) {
                 $candidate = Candidate::query()
                     ->where('position_id', $position->id)
-                    ->where('name', $candName)
+                    ->where('display_order', $candOrder + 1)
                     ->first();
+
+                if (! $candidate) {
+                    $candidate = Candidate::query()
+                        ->where('position_id', $position->id)
+                        ->where('name', $candName)
+                        ->first();
+                }
 
                 if (! $candidate) {
                     $candidate = Candidate::query()->create([
@@ -87,7 +94,11 @@ class RestoreElectionRoster extends Command
                         'verified' => true,
                     ]);
                 } else {
-                    $candidate->forceFill(['verified' => true, 'display_order' => $candOrder + 1])->save();
+                    $candidate->forceFill([
+                        'name' => $candName,
+                        'verified' => true,
+                        'display_order' => $candOrder + 1,
+                    ])->save();
                 }
 
                 if (! $candidate->photo_path && is_file($photoSource)) {

@@ -59,16 +59,21 @@ class SyntheticElectionSeeder extends Seeder
 
             foreach ($positionData['candidates'] as $candidateOrder => $name) {
                 $sourcePhoto = base_path("ui/doc_image/{$photoNumber}.png");
+                $photoPath = null;
+
                 if (! is_file($sourcePhoto)) {
-                    throw new RuntimeException("Expected synthetic candidate image was not found: {$sourcePhoto}");
+                    $sourcePhoto = public_path('images/logo.png');
                 }
 
-                $photoPath = "candidates/synthetic-{$photoNumber}.png";
-                $photoContents = file_get_contents($sourcePhoto);
-                if ($photoContents === false) {
-                    throw new RuntimeException("Unable to read synthetic candidate image: {$sourcePhoto}");
+                if (is_file($sourcePhoto)) {
+                    $photoPath = "candidates/synthetic-{$photoNumber}.png";
+                    $photoContents = @file_get_contents($sourcePhoto);
+                    if ($photoContents !== false) {
+                        Storage::disk('public')->put($photoPath, $photoContents);
+                    } else {
+                        $photoPath = null;
+                    }
                 }
-                Storage::disk('public')->put($photoPath, $photoContents);
 
                 $candidate = Candidate::firstOrNew([
                     'position_id' => $position->id,
