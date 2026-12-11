@@ -1613,7 +1613,6 @@ a { color: inherit; }
 .admin-access-security > div > span { display:block; margin-top:2px; color:#536064; font-size:11px; line-height:1.35; }
 .admin-access-sessions-link { display:inline-flex; align-items:center; gap:3px; border:0; background:transparent; color:var(--green-700); font:inherit; font-size:11px; font-weight:800; text-decoration:underline; text-underline-offset:3px; white-space:nowrap; }
 .admin-access-sessions-link svg { width:15px; height:15px; }
-.admin-access-capabilities-note { margin:0; border:1px solid #ecd7aa; border-radius:8px; background:#fff7e7; color:#684714; padding:8px 11px; font-size:11px; line-height:1.45; }
 .admin-add-modal { width:min(620px,100%); }
 .admin-add-notice { display:flex; align-items:flex-start; gap:9px; margin:0 0 14px; border:1px solid #cfe0a2; border-radius:9px; background:#f4f9e8; color:#31543b; padding:10px 12px; font-size:12px; line-height:1.5; }
 .admin-add-notice svg { width:18px; height:18px; flex:none; margin-top:1px; }
@@ -1669,7 +1668,6 @@ a { color: inherit; }
     .admin-access-security p { font-size:13px; }
     .admin-access-security > div > span { font-size:12px; }
     .admin-access-sessions-link { min-height:38px; font-size:12px; }
-    .admin-access-capabilities-note { font-size:12px; }
 }
 @media (max-width:390px) {
     .admin-access-heading h2 { font-size:30px; }

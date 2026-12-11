@@ -1812,7 +1812,6 @@ function AdminAccessSection({
                             className="admin-access-sessions-link"
                             type="button"
                             disabled
-                            aria-describedby="admin-access-capabilities-note"
                             title="Session management is not available in this build."
                         >
                             View active sessions <ChevronRight aria-hidden="true" />
@@ -1820,9 +1819,6 @@ function AdminAccessSection({
                     </section>
                 </div>
 
-                <p className="admin-access-capabilities-note" id="admin-access-capabilities-note">
-                    Only super admins can add, edit, unapprove or delete administrators. Audit history records actions by regular administrators, not super admins.
-                </p>
             </div>
             {addAdminOpen && (
                 <div
