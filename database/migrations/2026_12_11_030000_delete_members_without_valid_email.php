@@ -22,12 +22,16 @@ return new class extends Migration
     /**
      * Delete the listed voters and their register entries. Each name must match
      * exactly one voter (word order and "Dr." ignored) and none may have a
-     * participation record; otherwise nothing is deleted.
+     * participation record; otherwise nothing is deleted. A database with no
+     * voters at all (a fresh install) is left alone.
      */
     public function up(): void
     {
         DB::transaction(function (): void {
             $voters = DB::table('users')->where('role', 'voter')->get(['id', 'first_name', 'last_name', 'email']);
+            if ($voters->isEmpty()) {
+                return;
+            }
 
             $userIds = [];
             $problems = [];
