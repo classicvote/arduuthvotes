@@ -4,14 +4,16 @@ namespace App\Console\Commands;
 
 use App\Models\Candidate;
 use App\Models\Election;
+use App\Models\ElectorEntry;
 use App\Models\Position;
+use App\Models\User;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use Illuminate\Support\Str;
 
 #[Signature('election:restore-roster')]
-#[Description('Restore the 2026 election, positions, and approved candidates roster')]
+#[Description('Restore the 2026 election, positions, candidates, and 227 voter members')]
 class RestoreElectionRoster extends Command
 {
     public function handle(): int
@@ -84,7 +86,40 @@ class RestoreElectionRoster extends Command
             }
         }
 
-        $this->info('Election roster restored successfully.');
+        // Restore 227 voter members and register them as eligible voters
+        for ($i = 1; $i <= 227; $i++) {
+            $memberId = sprintf('ARD-UUTH-%03d', $i);
+            $user = User::query()->where('member_id', $memberId)->first();
+
+            if (! $user) {
+                $user = User::query()->create([
+                    'member_id' => $memberId,
+                    'first_name' => 'Member',
+                    'last_name' => (string) $i,
+                    'email' => "voter{$i}@arduuth.org",
+                    'role' => 'voter',
+                    'member_type' => 'member',
+                    'must_change_password' => false,
+                    'password_changed_at' => now(),
+                    'email_verified_at' => now(),
+                    'password' => Str::password(32),
+                ]);
+            }
+
+            ElectorEntry::query()->firstOrCreate(
+                [
+                    'election_id' => $election->id,
+                    'user_id' => $user->id,
+                ],
+                [
+                    'id' => (string) Str::uuid(),
+                    'member_id' => $user->member_id,
+                    'eligible' => true,
+                ]
+            );
+        }
+
+        $this->info('Election roster and 227 voter members restored successfully.');
 
         return self::SUCCESS;
     }
