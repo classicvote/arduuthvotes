@@ -35,9 +35,7 @@ mkdir -p storage/app/public storage/framework/cache/data storage/framework/sessi
 chmod -R 777 storage bootstrap/cache
 
 if [ "${1:-}" = migrate ]; then
-    php artisan migrate --force
-    php artisan election:restore-roster
-    exit 0
+    exec php artisan migrate --force
 fi
 
 chown -R www-data:www-data storage bootstrap/cache
