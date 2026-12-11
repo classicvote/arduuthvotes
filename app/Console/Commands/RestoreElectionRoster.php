@@ -10,10 +10,11 @@ use App\Models\User;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 #[Signature('election:restore-roster')]
-#[Description('Restore the 2026 election, positions, candidates, and 227 voter members')]
+#[Description('Restore the 2026 election, positions, candidates with photos, and 227 voter members')]
 class RestoreElectionRoster extends Command
 {
     public function handle(): int
@@ -48,6 +49,11 @@ class RestoreElectionRoster extends Command
             ['name' => 'HOUSE OFFICERS REPRESENTATIVE', 'candidates' => ['Kufre Effiong']],
         ];
 
+        $photoSource = public_path('images/admin-logo.png');
+        if (! is_file($photoSource)) {
+            $photoSource = public_path('images/logo.png');
+        }
+
         foreach ($positionsData as $order => $posData) {
             $position = Position::query()
                 ->where('election_id', $election->id)
@@ -73,7 +79,7 @@ class RestoreElectionRoster extends Command
                     ->first();
 
                 if (! $candidate) {
-                    Candidate::query()->create([
+                    $candidate = Candidate::query()->create([
                         'id' => (string) Str::uuid(),
                         'position_id' => $position->id,
                         'name' => $candName,
@@ -82,6 +88,12 @@ class RestoreElectionRoster extends Command
                     ]);
                 } else {
                     $candidate->forceFill(['verified' => true, 'display_order' => $candOrder + 1])->save();
+                }
+
+                if (! $candidate->photo_path && is_file($photoSource)) {
+                    $candidatePhotoPath = 'candidates/candidate-'.$candidate->id.'.png';
+                    Storage::disk('public')->put($candidatePhotoPath, file_get_contents($photoSource));
+                    $candidate->forceFill(['photo_path' => $candidatePhotoPath])->save();
                 }
             }
         }
@@ -119,7 +131,7 @@ class RestoreElectionRoster extends Command
             );
         }
 
-        $this->info('Election roster and 227 voter members restored successfully.');
+        $this->info('Election roster, candidate photos, and 227 voter members restored successfully.');
 
         return self::SUCCESS;
     }
