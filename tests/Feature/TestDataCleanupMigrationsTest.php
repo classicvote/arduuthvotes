@@ -60,6 +60,43 @@ class TestDataCleanupMigrationsTest extends TestCase
         $this->assertSame(1, ElectorEntry::query()->count());
     }
 
+    public function test_members_without_valid_email_are_deleted_by_exact_name(): void
+    {
+        $election = $this->createElection();
+        $targets = [
+            $this->createVoter($election, 'ARD-2026-101', 'a@example.test', 'Emmanuel Nse', 'Joseph'),
+            $this->createVoter($election, 'ARD-2026-102', 'b@example.test', 'Eseleigboria', 'Georgina Okouzi'),
+            $this->createVoter($election, 'ARD-2026-103', 'c@example.test', 'Mfon Victor', 'Edet'),
+            $this->createVoter($election, 'ARD-2026-104', 'd@example.test', 'Okon', 'Unyime Mkpong'),
+            $this->createVoter($election, 'ARD-2026-105', 'e@example.test', 'Onuorha Luemer', 'Nnah'),
+        ];
+        $kept = $this->createVoter($election, 'ARD-2026-106', 'f@example.test', 'Emmanuel', 'Joseph');
+
+        $this->runMigration('2026_12_11_030000_delete_members_without_valid_email.php');
+
+        foreach ($targets as $target) {
+            $this->assertFalse(User::query()->whereKey($target->id)->exists());
+        }
+        $this->assertTrue(User::query()->whereKey($kept->id)->exists());
+        $this->assertSame(1, ElectorEntry::query()->count());
+        $this->assertSame(5, DB::table('audit_events')->where('action', 'member.deleted')->count());
+    }
+
+    public function test_member_deletion_changes_nothing_when_a_name_is_not_found(): void
+    {
+        $election = $this->createElection();
+        $voter = $this->createVoter($election, 'ARD-2026-101', 'a@example.test', 'Emmanuel Nse', 'Joseph');
+
+        try {
+            $this->runMigration('2026_12_11_030000_delete_members_without_valid_email.php');
+            $this->fail('The migration should refuse when a listed member is missing.');
+        } catch (\RuntimeException $exception) {
+            $this->assertStringContainsString('Mfon Victor Edet: 0 matching voters', $exception->getMessage());
+        }
+
+        $this->assertTrue(User::query()->whereKey($voter->id)->exists());
+    }
+
     private function runMigration(string $file): void
     {
         $migration = require database_path('migrations/'.$file);
