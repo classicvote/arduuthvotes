@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Admin;
 use App\Models\Election;
+use App\Models\ElectorEntry;
 use App\Models\Participation;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -222,6 +223,25 @@ class MembersImportTest extends TestCase
         $this->delete('/admin/members/'.$user->id)->assertSessionHasErrors('member');
         $this->assertDatabaseHas('users', ['id' => $user->id]);
         $this->assertDatabaseHas('participations', ['user_id' => $user->id]);
+    }
+
+    public function test_super_admin_can_delete_non_voting_member_of_open_election_and_clear_unsubmitted_records(): void
+    {
+        $admin = $this->authenticateMemberManager();
+        $admin->forceFill(['role' => 'super_admin'])->save();
+        $election = $this->createElection(now()->subHour());
+        $election->forceFill(['lifecycle' => 'open'])->save();
+        $user = User::factory()->create(['role' => 'voter', 'member_id' => 'ARD-DEL-001']);
+        ElectorEntry::query()->create(['id' => (string) Str::uuid(), 'election_id' => $election->id, 'user_id' => $user->id, 'member_id' => 'ARD-DEL-001', 'eligible' => true]);
+        Participation::query()->create(['id' => (string) Str::uuid(), 'election_id' => $election->id, 'user_id' => $user->id, 'acknowledgement' => (string) Str::uuid(), 'status' => 'pending']);
+
+        $this->get('/admin/members')->assertInertia(fn ($page) => $page->where('members.data.0.canDelete', true));
+        $this->delete('/admin/members/'.$user->id)->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertDatabaseMissing('users', ['id' => $user->id]);
+        $this->assertDatabaseMissing('elector_entries', ['user_id' => $user->id]);
+        $this->assertDatabaseMissing('participations', ['user_id' => $user->id]);
+        $this->assertDatabaseHas('audit_events', ['admin_id' => $admin->id, 'action' => 'member.deleted']);
     }
 
     public function test_super_admin_can_correct_email_of_member_after_election_closes_without_removing_participation(): void

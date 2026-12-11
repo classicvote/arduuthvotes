@@ -403,7 +403,7 @@ export default function Members({ members, metrics, filters, importPreview, impo
                         <div><h2 id="delete-member-title">{deleteTarget.canDelete ? 'Delete member permanently?' : 'Member record protected'}</h2><p>{deleteTarget.firstName} {deleteTarget.lastName} · {deleteTarget.email}</p></div>
                         <button type="button" disabled={deletingId !== null} aria-label="Close delete dialog" onClick={() => setDeleteTarget(null)}><X /></button>
                     </div>
-                    {deleteTarget.canDelete ? <p>This removes the user from the database and cannot be undone.</p> : <p className="members-feedback error" role="alert">{deleteTarget.deleteBlockReason || 'This member cannot be removed without affecting election records.'} No data has been deleted.</p>}
+                    {deleteTarget.canDelete ? <p>This removes the member, their place on the voter register and any unfinished (not submitted) voting records. It cannot be undone.</p> : <p className="members-feedback error" role="alert">{deleteTarget.deleteBlockReason || 'This member cannot be removed without affecting election records.'} No data has been deleted.</p>}
                     {deleteError && <p className="members-feedback error" role="alert">{deleteError}</p>}
                     <div className="members-dialog-actions">
                         <button type="button" className="members-cancel-button" disabled={deletingId !== null} onClick={() => setDeleteTarget(null)}>{deleteTarget.canDelete ? 'Cancel' : 'Close'}</button>

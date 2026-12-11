@@ -30,6 +30,10 @@ class MembersController extends Controller
      */
     private const NEW_MEMBER_ID_PREFIX = 'ARD-2026-';
 
+    private const SUBMITTED_BALLOT_BLOCK = 'This member has cast a ballot. Ballots are anonymous and cannot be removed, so deleting the member would leave a ballot with no voter and let them vote again if re-added. Clear the election\'s test ballots first if this was a test vote.';
+
+    private const FINAL_ELECTION_BLOCK = 'This member is on the register of a closed or published election. The register is final once results exist.';
+
     public function index(Request $request): Response
     {
         $this->authorizeMemberManagement();
@@ -88,11 +92,11 @@ class MembersController extends Controller
 
         $superAdmin = Auth::guard('admin')->user()->isSuperAdmin();
         $elections = $superAdmin ? Election::query()->get() : collect();
-        $protectedElectionIds = $superAdmin ? $this->protectedElectionIds($elections) : [];
+        $finalElectionIds = $superAdmin ? $this->finalElectionIds($elections) : [];
         $emailLockedElectionIds = $superAdmin ? $this->emailLockedElectionIds($elections) : [];
         $membersQuery->withExists([
-            'participations as has_any_participation',
-            'electorEntries as has_protected_entry' => fn (Builder $query) => $query->whereIn('election_id', $protectedElectionIds),
+            'participations as has_submitted_ballot' => fn (Builder $query) => $query->where('status', 'submitted'),
+            'electorEntries as has_final_entry' => fn (Builder $query) => $query->whereIn('election_id', $finalElectionIds),
             'electorEntries as has_email_locked_entry' => fn (Builder $query) => $query->whereIn('election_id', $emailLockedElectionIds),
             'participations as has_email_locked_participation' => fn (Builder $query) => $query->whereIn('election_id', $emailLockedElectionIds),
         ]);
@@ -113,9 +117,11 @@ class MembersController extends Controller
             ->through(function (User $user) use ($superAdmin): array {
                 return [
                     'id' => $user->getKey(),
-                    'canDelete' => $superAdmin && ! $user->has_any_participation && ! $user->has_protected_entry,
+                    'canDelete' => $superAdmin && ! $user->has_submitted_ballot && ! $user->has_final_entry,
                     'canEditEmail' => $superAdmin && ! $user->has_email_locked_entry && ! $user->has_email_locked_participation,
-                    'deleteBlockReason' => $user->has_any_participation ? 'This member has a participation record.' : ($user->has_protected_entry ? 'This member is registered in an election with protected voting history or an active or completed schedule. Deleting the registration could change election statistics.' : null),
+                    'deleteBlockReason' => $user->has_submitted_ballot
+                        ? self::SUBMITTED_BALLOT_BLOCK
+                        : ($user->has_final_entry ? self::FINAL_ELECTION_BLOCK : null),
                     'firstName' => $user->first_name,
                     'lastName' => $user->last_name,
                     'email' => $user->email,
@@ -467,31 +473,51 @@ class MembersController extends Controller
         DB::transaction(function () use ($user): void {
             $elections = Election::query()->orderBy('id')->lockForUpdate()->get();
             $locked = User::query()->whereKey($user->getKey())->where('role', 'voter')->lockForUpdate()->firstOrFail();
-            $this->assertIdentityMutable($locked, $elections, 'member');
+            $this->assertDeletable($locked, $elections);
+            $clearedParticipations = $locked->participations()->count();
+            $wasRegistered = $locked->electorEntries()->exists();
             $this->clearMemberCredentials($locked, [$locked->email]);
+            DB::table('sessions')->where('user_id', $locked->getKey())->delete();
+            $locked->participations()->delete();
             $locked->electorEntries()->delete();
-            $this->auditIdentityChange($locked, 'member.deleted');
+            $this->auditIdentityChange($locked, 'member.deleted', [
+                'cleared_unsubmitted_participations' => $clearedParticipations,
+                'removed_from_register' => $wasRegistered,
+            ]);
             $locked->delete();
         });
 
         return back()->with('member_message', 'Member record deleted.');
     }
 
-    private function protectedElectionIds($elections): array
+    /**
+     * Elections whose register is final: closed, or with published or stored results.
+     *
+     * @return list<string>
+     */
+    private function finalElectionIds($elections): array
     {
-        return $elections->filter(function (Election $election): bool {
-            // A stale draft schedule does not itself mean voting has begun.
-            if ($election->suspended
-                || $election->published_at !== null
-                || $election->ballotEnvelopes()->exists()
-                || $election->participations()->exists()
-                || DB::table('result_snapshots')->where('election_id', $election->id)->exists()) {
-                return true;
-            }
+        return $elections->filter(fn (Election $election): bool => $election->pollStatus() === 'closed'
+            || $election->published_at !== null
+            || DB::table('result_snapshots')->where('election_id', $election->id)->exists()
+        )->modelKeys();
+    }
 
-            return $election->lifecycle !== 'draft'
-                && $election->pollStatus() !== 'scheduled';
-        })->modelKeys();
+    /**
+     * A super admin may delete any member who has not cast a ballot; unsubmitted
+     * voting records are cleared with the account. A cast ballot is anonymous and
+     * cannot be removed, so deleting its voter would leave a ballot without a
+     * voter and let the person be added again and vote twice.
+     */
+    private function assertDeletable(User $user, $elections): void
+    {
+        if ($user->participations()->where('status', 'submitted')->exists()) {
+            throw ValidationException::withMessages(['member' => self::SUBMITTED_BALLOT_BLOCK]);
+        }
+
+        if ($user->electorEntries()->whereIn('election_id', $this->finalElectionIds($elections))->exists()) {
+            throw ValidationException::withMessages(['member' => self::FINAL_ELECTION_BLOCK]);
+        }
     }
 
     private function emailLockedElectionIds($elections): array
@@ -503,16 +529,6 @@ class MembersController extends Controller
             || ($election->lifecycle === 'open' && $election->pollStatus() !== 'closed'
                 && ($election->opens_at === null || ! $election->opens_at->isFuture()))
         )->modelKeys();
-    }
-
-    private function assertIdentityMutable(User $user, $elections, string $field): void
-    {
-        if ($user->participations()->exists()
-            || $user->electorEntries()->whereIn('election_id', $this->protectedElectionIds($elections))->exists()) {
-            throw ValidationException::withMessages([
-                $field => 'This record is protected by election participation or an active or completed election.',
-            ]);
-        }
     }
 
     private function clearMemberCredentials(User $user, array $emails): void
